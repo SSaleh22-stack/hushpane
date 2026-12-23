@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>Hushpane</title>
+  <link rel="stylesheet" href="shell.css">
+</head>
+<body>
+  <div class="bar">
+    <svg class="logo" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3H6a4 4 0 0 0-4 4v7a4 4 0 0 0 4 4v4l5-4h1z"/><path d="M12 3h6a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-6z" fill-opacity=".38"/></svg>
+    <span class="name">Hushpane</span>
+    <span class="tabs" id="tabs" role="group" aria-label="Home and accounts" hidden>
+      <button type="button" data-id="home" title="Home">
+        <svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2 7.6 8.5 2 15 7.6V15h-4.5v-4.5h-4V15H2z"/></svg>
+        <span class="label">Home</span>
+      </button>
+    </span>
+    <span class="chip" id="status" role="status" hidden>Blur on<span id="reason"></span></span>
+    <span class="actions" id="actions" hidden>
+      <button type="button" class="outline small" id="blur"></button>
+      <button type="button" class="small" id="update-ready" hidden>Update ready</button>
+      <button type="button" class="text" id="open-settings">Settings</button>
+      <button type="button" class="outline small" id="lock">Lock now</button>
+    </span>
+  </div>
+
+  <main>
+    <div class="split" id="setup" hidden>
+      <form>
+        <h1>Choose a password</h1>
+        <p>You will need it every time you open WhatsApp or Telegram here. Use at least 4 characters.</p>
+        <label>New password <input type="password" name="next" autocomplete="off" required></label>
+        <label>Repeat password <input type="password" name="repeat" autocomplete="off" required></label>
+        <p class="error" role="alert"></p>
+        <button type="submit">Save and continue</button>
+      </form>
+      <aside class="steps">
+        <h2>Next, link your phone</h2>
+        <ol>
+          <li>Open WhatsApp on your phone.</li>
+          <li>Go to Linked devices and choose to link a device.</li>
+          <li>Point the phone at the QR code that WhatsApp shows here.</li>
+        </ol>
+        <p>You only do this once. The code comes from the official WhatsApp Web page.</p>
+        <p>For Telegram, choose it at the top of the window and sign in there.</p>
+      </aside>
+    </div>
+
+    <div class="split" id="locked" hidden>
+      <form>
+        <h1>Hushpane is locked</h1>
+        <label>Password <input type="password" name="current" autocomplete="off" required></label>
+        <p class="error" role="alert"></p>
+        <button type="submit">Unlock</button>
+        <button type="button" class="outline" id="hello-unlock" hidden>Use fingerprint, face or PIN</button>
+        <button type="button" class="link" id="forgot">Forgot password</button>
+      </form>
+      <!-- Plain shapes, never real chats: the chat apps are not on this page. -->
+      <aside class="frosted" aria-hidden="true">
+        <div class="shapes"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </aside>
+    </div>
+
+    <div id="home" tabindex="-1" hidden>
+      <div class="top">
+        <div>
+          <h1 id="summary"></h1>
+          <p>You appear offline in every account while Home is open.</p>
+        </div>
+        <button type="button" class="outline" id="open-send">Send to several chats</button>
+      </div>
+      <div class="accounts" id="cards"></div>
+      <h2>Latest messages</h2>
+      <p id="no-messages">New messages appear here while the app is open.</p>
+      <div class="messages" id="messages"></div>
+    </div>
+
+    <div id="settings" hidden>
+      <div class="menu">
+        <h1>Settings</h1>
+        <nav aria-label="Settings pages" id="pages">
+          <button type="button" data-page="general">General</button>
+          <button type="button" data-page="accounts">Accounts</button>
+          <button type="button" data-page="privacy">Privacy</button>
+          <button type="button" data-page="notifications">Notifications</button>
+          <button type="button" data-page="updates">Updates<span class="ready" id="ready-mark" hidden>Ready</span></button>
+          <button type="button" data-page="about">About</button>
+        </nav>
+        <button type="button" id="close-settings">Done</button>
+      </div>
+      <div class="page" id="page">
+        <p class="error" role="alert"></p>
+
+        <section id="general" hidden>
+          <h2>General</h2>
+          <h3 id="theme-title">Theme</h3>
+          <div class="themes" role="radiogroup" aria-labelledby="theme-title">
+            <label class="theme"><span class="art"><span class="mini light" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="pick"><input type="radio" name="theme" value="light" data-setting="theme"><span><b>Light</b><small>Always light</small></span></span></label>
+            <label class="theme"><span class="art"><span class="mini dark" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="pick"><input type="radio" name="theme" value="dark" data-setting="theme"><span><b>Dark</b><small>Always dark</small></span></span></label>
+            <label class="theme"><span class="art"><span class="mini light" aria-hidden="true"><i></i><i></i><i></i></span><span class="mini dark" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="pick"><input type="radio" name="theme" value="auto" data-setting="theme"><span><b>Auto</b><small>Same as Windows</small></span></span></label>
+          </div>
+          <label class="option">
+            <span><b>Start with Windows</b><small>The app opens by itself and stays locked until you unlock it.</small></span>
+            <input type="checkbox" data-setting="startWithWindows">
+          </label>
+          <label class="option">
+            <span><b>Keep running when closed</b><small>The X button locks the app and hides it next to the clock. Notifications keep arriving.</small></span>
+            <input type="checkbox" data-setting="keepRunning">
+          </label>
+        </section>
+
+        <section id="accounts-page" hidden>
+          <h2>Accounts</h2>
+          <div class="names" id="names"></div>
+          <button type="button" class="outline" id="open-add">Add account</button>
+          <p class="note">Up to two accounts in each app. The names are only for you.</p>
+        </section>
+
+        <section id="privacy" hidden>
+          <h2>Privacy</h2>
+          <div class="option">
+            <span><b>Blur strength</b><small class="sample"><span class="soft-text">Sara: See you at seven then</span></small></span>
+            <span class="segment" role="radiogroup" aria-label="Blur strength"><label><input type="radio" name="strength" value="light" data-setting="strength">Light</label><label><input type="radio" name="strength" value="normal" data-setting="strength">Normal</label><label><input type="radio" name="strength" value="strong" data-setting="strength">Strong</label></span>
+          </div>
+          <div class="option">
+            <span><b>Lock when I am away</b><small>After this long without using the mouse or keyboard.</small></span>
+            <span class="segment" role="radiogroup" aria-label="Lock when I am away"><label><input type="radio" name="awayMinutes" value="0" data-setting="awayMinutes">Off</label><label><input type="radio" name="awayMinutes" value="5" data-setting="awayMinutes">5 min</label><label><input type="radio" name="awayMinutes" value="15" data-setting="awayMinutes">15 min</label><label><input type="radio" name="awayMinutes" value="30" data-setting="awayMinutes">30 min</label></span>
+          </div>
+          <label class="option">
+            <span><b>Hide from screen sharing</b><small>Zoom, Teams, recordings and screenshots do not show this window.</small></span>
+            <input type="checkbox" data-setting="hide">
+          </label>
+          <label class="option">
+            <span><b>Quick lock with Ctrl + Alt + L</b><small id="quick-note"></small></span>
+            <input type="checkbox" data-setting="quickLock">
+          </label>
+          <label class="option">
+            <span><b>Unlock with Windows Hello</b><small id="hello-note"></small></span>
+            <input type="checkbox" data-setting="hello">
+          </label>
+          <div class="option">
+            <span><b>Password</b><small>You need the old one to change it.</small></span>
+            <button type="button" class="outline" id="change">Change password</button>
+          </div>
+        </section>
+
+        <section id="notifications" hidden>
+          <h2>Notifications</h2>
+          <label class="option">
+            <span><b>Always hide names and messages</b><small>When this is off, they are hidden only while the blur is on or the app is locked.</small></span>
+            <input type="checkbox" data-setting="hideNames">
+          </label>
+          <h3>Show notifications from</h3>
+          <div id="loud"></div>
+        </section>
+
+        <section id="updates" hidden>
+          <h2>Updates</h2>
+          <div class="update" id="update-card" hidden>
+            <h3 id="update-title"></h3>
+            <ul id="update-notes"></ul>
+            <p>The app closes, updates and opens again, locked. Your password, settings and sign-ins stay.</p>
+            <p id="update-progress" role="status" hidden><progress max="100"></progress> <span></span></p>
+            <div class="row" id="update-buttons">
+              <button type="button" id="update-now">Update now</button>
+              <button type="button" class="outline" id="update-later">Later</button>
+            </div>
+          </div>
+          <p class="note" id="update-version" hidden></p>
+          <p class="error" id="update-error" role="alert"></p>
+          <div class="option" id="update-row">
+            <span><b id="update-state"></b><small id="update-checked"></small></span>
+            <button type="button" class="outline" id="check-update">Check now</button>
+          </div>
+          <div id="daily">
+          <label class="option">
+            <span><b>Check once a day</b><small>The app asks GitHub for the newest version. GitHub sees your internet address, like any website you open, and nothing about your chats.</small></span>
+            <input type="checkbox" data-setting="dailyCheck">
+          </label>
+          </div>
+        </section>
+
+        <section id="about" hidden>
+          <div class="brand"><svg class="mark" width="64" height="64" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3H6a4 4 0 0 0-4 4v7a4 4 0 0 0 4 4v4l5-4h1z"/><path d="M12 3h6a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-6z" fill-opacity=".38"/></svg><div><h2>Hushpane</h2><p id="version"></p></div></div>
+          <p class="plain">A lock and a blur for WhatsApp Web and Telegram Web. Hushpane is independent. WhatsApp, Meta and Telegram did not make it and do not support it.</p>
+          <div class="option" id="project-row">
+            <span><b>Project page</b><small>All versions and the full code are on GitHub.</small></span>
+            <button type="button" class="outline" id="open-project">Open in browser</button>
+          </div>
+          <div class="option">
+            <span><b>Reset the app</b><small>Signs out of every account on this PC and removes your password.</small></span>
+            <button type="button" class="outline red" id="open-reset">Reset</button>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div id="send" hidden>
+      <div class="top">
+        <div>
+          <h1 id="send-title"></h1>
+          <p id="send-note"></p>
+        </div>
+        <button type="button" class="outline" id="send-back">Back to Home</button>
+        <button type="button" class="danger" id="send-stop">Stop sending</button>
+        <button type="button" id="send-done">Done</button>
+      </div>
+
+      <form class="halves" id="order">
+        <section class="half" aria-label="Chats">
+          <div class="fields">
+            <label class="line">Send from <select name="account"></select></label>
+            <input type="search" name="search" aria-label="Search your chats" placeholder="Search your chats" autocomplete="off">
+          </div>
+          <p class="hint" id="chats-note" role="status"></p>
+          <div class="chats" id="chats"></div>
+        </section>
+        <section class="half padded" aria-label="Message">
+          <label class="message">Message <textarea name="text" maxlength="4000"></textarea></label>
+          <div class="line"><label for="pause">Seconds between messages</label> <input type="number" id="pause" name="pause" min="5" max="60" step="1" value="10" required> <small>5 to 60</small></div>
+          <p class="error" role="alert"></p>
+          <div class="line end"><span id="order-note"></span><button type="submit" id="ask">Send</button></div>
+        </section>
+      </form>
+
+      <div class="halves" id="progress">
+        <section class="half" aria-label="Progress"><div class="chats" id="steps"></div></section>
+        <section class="half padded" aria-label="Message">
+          <h2>Message</h2>
+          <p class="sent" id="sent-text" dir="auto"></p>
+          <small id="sent-note"></small>
+        </section>
+      </div>
+    </div>
+
+    <div class="centered" id="changing" hidden>
+      <form class="card">
+        <h1>Change password</h1>
+        <label>Current password <input type="password" name="current" autocomplete="off" required></label>
+        <label>New password <input type="password" name="next" autocomplete="off" required></label>
+        <label>Repeat new password <input type="password" name="repeat" autocomplete="off" required></label>
+        <p class="error" role="alert"></p>
+        <div class="row">
+          <button type="submit">Save password</button>
+          <button type="button" class="outline" id="cancel">Cancel</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="centered" id="failed" hidden>
+      <div class="card">
+        <h1><span id="failed-name"></span> did not load</h1>
+        <p>Check your internet connection, then try again.</p>
+        <button type="button" id="retry">Try again</button>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="reset" aria-labelledby="reset-title">
+    <h2 id="reset-title">Reset the app and sign out of every account on this PC?</h2>
+    <p>Your chats stay on your phone. You will choose a new password and sign in again.</p>
+    <p>Also remove this PC on your phone, in the settings of both apps.</p>
+    <div class="row end">
+      <button type="button" class="outline" id="reset-cancel" autofocus>Cancel</button>
+      <button type="button" class="danger" id="reset-confirm">Reset the app</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p class="strong"><span class="private" id="confirm-names" dir="auto"></span></p>
+    <p id="confirm-time"></p>
+    <p class="warning" id="confirm-warning">WhatsApp does not allow automatic messages. It can restrict or ban your number for them.</p>
+    <p class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" class="outline" id="confirm-cancel" autofocus>Cancel</button>
+      <button type="button" id="confirm-send"></button>
+    </div>
+  </dialog>
+
+  <dialog id="add" aria-labelledby="add-title">
+    <form>
+      <h2 id="add-title">Add an account</h2>
+      <div class="choices" role="radiogroup" aria-label="App">
+        <label class="choice"><input type="radio" name="app" value="whatsapp" required><img data-app="whatsapp" src="mark-whatsapp.svg" width="22" height="22" alt=""><b>WhatsApp</b><small hidden>Two accounts already</small></label>
+        <label class="choice"><input type="radio" name="app" value="telegram"><img data-app="telegram" src="mark-telegram.svg" width="22" height="22" alt=""><b>Telegram</b><small hidden>Two accounts already</small></label>
+      </div>
+      <label>Name for this account <input type="text" name="title" maxlength="20" autocomplete="off" placeholder="For example, Work"></label>
+      <p>Next, scan the code with the phone that has this account. Your other accounts stay signed in.</p>
+      <p class="error" role="alert"></p>
+      <div class="row end">
+        <button type="button" class="outline" id="add-cancel">Cancel</button>
+        <button type="submit">Add and sign in</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="remove" aria-labelledby="remove-title">
+    <h2 id="remove-title">Remove <span id="remove-name"></span> from this PC?</h2>
+    <p>This signs out only this account. Its chats stay on your phone, and your other accounts stay signed in.</p>
+    <p>Also remove this PC on that phone, in the settings of <span id="remove-app"></span>.</p>
+    <p class="error" role="alert"></p>
+    <div class="row end">
+      <button type="button" class="outline" id="remove-cancel" autofocus>Cancel</button>
+      <button type="button" class="danger" id="remove-confirm">Remove account</button>
+    </div>
+  </dialog>
+
+  <template id="tab"><button type="button"><img width="18" height="18" alt=""><span class="label"></span><span class="count" hidden></span></button></template>
+  <template id="card"><button type="button"><span class="who"><img width="22" height="22" alt=""><b></b><small></small></span><strong></strong><small class="when"></small></button></template>
+  <template id="message"><button type="button"><img width="20" height="20" alt=""><span class="account"></span><b class="private" dir="auto"></b><span class="text"><span class="private" dir="auto"></span></span><time></time></button></template>
+  <template id="account"><div><img width="22" height="22" alt=""><input type="text" maxlength="20" autocomplete="off"><button type="button" class="plain-danger">Remove</button></div></template>
+  <template id="loud-account"><label class="option"><img width="22" height="22" alt=""><span><b></b> <small></small></span><input type="checkbox"></label></template>
+  <template id="update-note"><li></li></template>
+  <template id="chat"><label><input type="checkbox"><b><span class="private" dir="auto"></span></b><small></small></label></template>
+  <template id="step"><div><svg class="sent" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5l4.5 4.5 8.5-10"/></svg><svg class="next" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.8V10l3 2"/></svg><svg class="waiting" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/></svg><svg class="failed" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg><svg class="unsure" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7.2a3 3 0 1 1 4 2.8c-.7.3-1 .8-1 1.5v.7M10 15.5v.01"/></svg><b><span class="private" dir="auto"></span></b><small></small></div></template>
+
+  <script src="shell.js"></script>
+  <script src="settings.js"></script>
+  <script src="send.js"></script>
+  <script src="start.js"></script>
+</body>
+</html>

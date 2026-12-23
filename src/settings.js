@@ -1,0 +1,24 @@
+'use strict';
+// Every setting and the values it may have. The first value is the normal one, so a
+// missing, damaged or unknown value falls back to that.
+
+const SETTINGS = {
+  theme: ['auto', 'light', 'dark'],
+  keepRunning: [false, true], // the X button hides the app next to the clock
+  strength: ['normal', 'light', 'strong'], // of the blur
+  awayMinutes: [0, 5, 15, 30], // lock after this long without mouse or keyboard; 0 is never
+  hide: [true, false], // from screen sharing
+  quickLock: [true, false],
+  hello: [false, true],
+  hideNames: [false, true], // in every notification
+  dailyCheck: [true, false], // for updates
+};
+
+const isAllowed = (name, value) => Object.hasOwn(SETTINGS, name) && SETTINGS[name].includes(value);
+
+function readSettings(saved) {
+  return Object.fromEntries(Object.entries(SETTINGS)
+    .map(([name, values]) => [name, isAllowed(name, saved?.[name]) ? saved[name] : values[0]]));
+}
+
+module.exports = { isAllowed, readSettings };

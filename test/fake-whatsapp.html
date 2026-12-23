@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<title>(2) WhatsApp</title>
+<!-- A stand-in for WhatsApp Web, laid out like the real page, with made-up chats. -->
+<style>
+  #box p { margin: 0; }
+  body { margin: 0; font: 15px "Segoe UI", sans-serif; }
+  #app { display: flex; height: 100vh; }
+  #side { width: 340px; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+  #pane-side { flex: 1; overflow-y: auto; }
+  [role="grid"] { position: relative; }
+  [role="grid"] [role="row"] { position: absolute; left: 0; right: 0; height: 90px; box-sizing: border-box; overflow: hidden; }
+  [role="row"] { padding: 10px; }
+  #main { flex: 1; display: flex; flex-direction: column; background: #f1f3f6; }
+  header, footer { padding: 12px; background: #fff; }
+  .messages { flex: 1; }
+  .thumb { width: 120px; height: 60px; background-size: cover; }
+</style>
+<script>
+  // What WhatsApp's own code would notice, in order.
+  window.seen = [];
+  const note = (name) => window.seen.push(`${name}:${document.visibilityState}:${document.hidden}:${document.hasFocus()}`);
+  document.addEventListener('visibilitychange', () => note('visibilitychange'));
+  window.addEventListener('blur', () => note('blur'));
+  window.addEventListener('focus', () => note('focus'));
+  window.ticks = 0;
+  setInterval(() => { window.ticks += 1; }, 50);
+  if (!localStorage.getItem('linked')) localStorage.setItem('linked', String(Math.random()));
+</script>
+</head>
+<body>
+<div id="app"><div id="side">
+  <header><span dir="auto">Chats</span></header>
+  <div id="pane-side"><div role="grid" id="grid"></div></div>
+</div>
+<div id="main">
+  <header id="chat-header"><div role="button"><span dir="auto" id="open-name">Sara</span></div><div><span>online</span></div></header>
+  <div class="messages">
+    <div role="row" id="msg-1"><div data-id="a1"><div class="copyable-text" data-pre-plain-text="[16:31] Sara: "><span dir="ltr"><span>We just got here</span></span></div></div></div>
+    <div role="row" id="msg-2"><div data-id="a2"><div class="thumb" style="background-image: url(data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=)"></div><div>Caption directly in a div</div></div></div>
+    <div role="row" id="msg-3"><div data-id="a3"><span dir="rtl"><span>نلتقي الساعة السابعة</span> <strong>tonight</strong></span></div></div>
+  </div>
+  <footer><div contenteditable="true" id="box"><p>Draft message</p></div><span id="send-place"></span></footer>
+</div></div>
+<template id="special-1"><div><img alt="" width="40" height="40" src="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs="></div>
+      <div><span dir="auto" title="Sara">Sara</span></div><div><span title="See you"><span dir="ltr">See you at seven</span></span></div><div>16:42</div></template>
+<template id="special-2"><div><svg width="40" height="40"><image width="40" height="40" href="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs="></image></svg></div>
+      <div><span dir="auto" title="Omar">Omar</span></div><div><span><span dir="rtl">أرسلت لك العنوان</span></span></div><div>15:37</div></template>
+<script>
+  // Like the real page: the list only holds the rows that are on screen, a chat opens on
+  // mousedown and a moment later, the send button is only there when there is text, and a
+  // chat that gets a message moves to the top.
+  const el = (id) => document.getElementById(id);
+  const HIGH = 90;
+  const SMILE = '<img alt="🌸" src="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=">';
+  window.order = ['Sara', 'Omar', 'Lina 🌸', 'Family', 'Ahmed', 'Draft', 'Closed', 'Renamed', 'Stuck', 'سارة', ...Array.from({ length: 40 }, (_, i) => `Person ${i + 11}`), 'Ahmed', 'Zain'];
+  window.sent = [];
+  window.drafts = { Sara: 'Draft message', Draft: 'Not finished' };
+  window.openChat = 'Sara';
+  const html = (name) => name.replace('🌸', SMILE);
+  const show = () => {
+    const pane = el('pane-side'), grid = el('grid');
+    grid.style.height = `${order.length * HIGH}px`;
+    const from = Math.max(Math.floor(pane.scrollTop / HIGH) - 1, 0), to = Math.min(from + Math.ceil(pane.clientHeight / HIGH) + 2, order.length);
+    const wanted = new Map(order.slice(from, to).map((name, i) => [`${from + i} ${name}`, [from + i, name]]));
+    for (const row of [...grid.children]) if (!wanted.has(row.dataset.key)) row.remove();
+    for (const [key, [i, name]] of wanted) {
+      if ([...grid.children].some((row) => row.dataset.key === key)) continue;
+      const row = Object.assign(document.createElement('div'), { id: `chat-${i + 1}` });
+      row.setAttribute('role', 'row');
+      row.dataset.key = key;
+      row.style.top = `${i * HIGH}px`;
+      const special = { Sara: 'special-1', Omar: 'special-2' }[name];
+      row.innerHTML = special ? `<div data-cell>${el(special).innerHTML}</div>`
+        : `<div data-cell data-testid="cell-frame-container"><div data-testid="cell-frame-title"><span dir="auto" title="${name}">${html(name)}</span></div><div><span title="x">Last message</span></div></div>`;
+      row.firstChild.addEventListener('mousedown', () => setTimeout(() => open(name), 80));
+      grid.append(row);
+    }
+  };
+  const box = el('box');
+  const open = (name) => {
+    window.openChat = name;
+    el('open-name').innerHTML = html(name === 'Renamed' ? 'Somebody else' : name);
+    box.innerHTML = window.drafts[name] ? `<p>${window.drafts[name]}</p>` : '';
+    box.contentEditable = name !== 'Closed';
+    button();
+  };
+  const button = () => { el('send-place').innerHTML = box.textContent.trim() && openChat !== 'Sara' ? '<button data-testid="compose-btn-send"><span data-icon="wds-ic-send-filled"></span></button>' : box.textContent.trim() && !drafts.Sara ? '<button data-testid="compose-btn-send"><span></span></button>' : ''; };
+  box.addEventListener('input', button);
+  // Like the real editor: it writes everything itself, a moment later, and typed text that
+  // does not come from the keyboard gets lost.
+  box.addEventListener('beforeinput', (event) => {
+    event.preventDefault();
+    if (event.inputType.startsWith('delete') && !getSelection().isCollapsed) { box.innerHTML = ''; button(); }
+  });
+  box.addEventListener('paste', async (event) => {
+    event.preventDefault();
+    const text = event.clipboardData.getData('text/plain');
+    await null;
+    if (openChat === 'Half') return;
+    box.innerHTML = '';
+    for (const line of text.split('\n')) box.append(Object.assign(document.createElement('p'), line ? { innerHTML: html(line.replaceAll('<', '&lt;')) } : { innerHTML: '<br>' }));
+    button();
+  });
+  el('send-place').addEventListener('click', () => {
+    if (openChat === 'Stuck') return;
+    const name = openChat;
+    const text = [...box.children].map((line) => [...line.childNodes].map((part) => part.alt ?? part.data ?? '').join('')).join('\n');
+    sent.push({ to: name, text, online: !document.hidden, at: Date.now() });
+    const row = document.createElement('div');
+    row.setAttribute('role', 'row');
+    row.innerHTML = '<div><span dir="auto"></span></div>';
+    row.firstChild.dataset.id = `new-${sent.length}`;
+    row.querySelector('span').innerText = text;
+    document.querySelector('.messages').append(row);
+    box.innerHTML = '';
+    button();
+    const at = order.indexOf(name);
+    order.unshift(...order.splice(at, 1));
+    el('grid').replaceChildren();
+    show();
+  });
+  el('pane-side').addEventListener('scroll', () => setTimeout(show, 20));
+  addEventListener('resize', show);
+  show();
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Telegram Web</title>
+<!-- A stand-in for Telegram Web (version K), with its names for the parts of the page and made-up chats. -->
+<style>
+  body { margin: 0; font: 15px "Segoe UI", sans-serif; color: #111; }
+  #column-left { width: 320px; border-right: 1px solid #ddd; }
+  .chatlist-chat { display: flex; gap: 10px; padding: 10px; color: inherit; text-decoration: none; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: #5aa9e6; color: #fff; display: grid; place-items: center; }
+  #column-center { flex: 1; display: flex; flex-direction: column; background: #e6ebee; }
+  .topbar, .chat-input { padding: 12px; background: #fff; display: flex; gap: 10px; }
+  .bubbles { flex: 1; }
+  .bubble { padding: 6px 12px; }
+  .bubble-content { display: inline-block; padding: 8px 12px; background: #fff; border-radius: 10px; font-size: 20px; }
+  .note::after { content: attr(data-note); }
+</style>
+<script>
+  window.seen = [];
+  const note = (name) => window.seen.push(`${name}:${document.visibilityState}:${document.hasFocus()}`);
+  document.addEventListener('visibilitychange', () => note('visibilitychange'));
+  // The rule from Telegram's own code: idle (offline) from the start and when the window
+  // loses focus, active (online) when it gets focus or is used.
+  window.idle = true;
+  window.wasOnline = false;
+  const setIdle = (value) => { window.idle = value; if (!value) window.wasOnline = true; };
+  window.addEventListener('blur', () => { note('blur'); setIdle(true); });
+  window.addEventListener('focus', () => { note('focus'); setIdle(false); });
+  window.addEventListener('keydown', () => setIdle(false), { capture: true });
+  if (!localStorage.getItem('linked')) localStorage.setItem('linked', String(Math.random()));
+  window.showChats = () => { document.getElementById('auth-pages').remove(); document.body.classList.remove('has-auth-pages'); document.getElementById('page-chats').hidden = false; };
+  // Telegram's own code also keeps the browser's function from the start, and gives it the number of unread chats.
+  window.setBadge = navigator.setAppBadge?.bind(navigator);
+</script>
+</head>
+<body class="has-auth-pages">
+<main id="auth-pages"><h1>Log in to Telegram</h1><canvas id="qr" width="200" height="200"></canvas><div>Open Telegram on your <b>phone</b></div></main>
+<div id="page-chats" hidden><div id="main-columns" style="display: flex; height: 100vh">
+  <div id="column-left">
+    <div class="sidebar-header"><span class="tgico" id="icon">&#9776;</span><input value="Search words"></div>
+    <a class="row chatlist-chat" id="tg-1" data-peer-id="1"><div class="avatar">H</div>
+      <div><div class="row-title"><span class="peer-title">Hana</span> <span class="time">16:20</span></div><div class="row-subtitle"><span class="i18n">Rami</span>: Send me the file</div></div></a>
+    <a class="row chatlist-chat" id="tg-2" data-peer-id="-2"><img class="avatar" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=">
+      <div><div class="row-title"><span class="peer-title">Book club</span></div><div class="row-subtitle">Chapter six</div></div></a>
+    <a class="row chatlist-chat" data-peer-id="-1003"><div class="avatar">T</div><div class="row-title"><span class="peer-title">Travel channel</span></div></a>
+    <a class="row chatlist-chat" data-peer-id="4"><div class="avatar">R</div><div class="row-title"><span class="peer-title">Rami</span></div></a>
+    <a class="row chatlist-chat" data-peer-id="-1005"><div class="avatar">R</div><div class="row-title"><span class="peer-title">Rami</span></div></a>
+    <a class="row chatlist-chat" id="archive"><div class="row-title"><span class="peer-title">Archived chats</span></div></a>
+  </div>
+  <div id="column-center">
+    <div class="topbar"><div class="chat-info"><span class="peer-title" id="open-name" data-peer-id="1">Hana</span><div class="info">last seen recently</div></div></div>
+    <div class="bubbles"><div class="bubbles-group">
+      <div class="bubble is-in" id="bubble-1" data-mid="1"><div class="bubble-content-wrapper"><div class="bubble-content"><div class="name">Hana</div>
+        <div class="message">Text right next to <b>other</b> parts<span class="time">16:11</span></div></div></div></div>
+      <div class="bubble is-out" id="bubble-2" data-mid="2"><div class="bubble-content-wrapper"><div class="bubble-content"><img alt="" width="60" height="40" src="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=">
+        <div class="message">نعم، لا مشكلة<span class="time">16:14</span></div></div></div></div>
+      <new-part id="new-part" style="color: red !important; -webkit-text-fill-color: red !important">A part nobody named yet <i class="note" data-note="Note made by the style"></i></new-part>
+    </div></div>
+    <div class="chat-input"><div class="input-message-input" contenteditable="true" id="box">Draft for Hana</div><button class="btn-send record" id="send"></button></div>
+  </div>
+</div></div>
+<script>const c = document.getElementById('qr').getContext('2d'); for (let i = 0; i < 400; i += 1) if ((i * 7) % 3) c.fillRect((i % 20) * 10, Math.floor(i / 20) * 10, 10, 10);</script>
+<script>
+  // Like the real page: a chat opens on click, and the round button only sends when there is text.
+  {
+    const el = (id) => document.getElementById(id);
+    window.sent = [];
+    const drafts = { 1: 'Draft for Hana' };
+    const button = () => { const full = Boolean(el('box').textContent.trim()); el('send').classList.toggle('send', full); el('send').classList.toggle('record', !full); };
+    el('column-left').addEventListener('click', (event) => {
+      const row = event.target.closest('.chatlist-chat[data-peer-id]');
+      if (!row) return;
+      event.preventDefault();
+      setTimeout(() => {
+        el('open-name').textContent = row.querySelector('.peer-title').textContent;
+        el('open-name').dataset.peerId = row.dataset.peerId;
+        el('box').textContent = drafts[row.dataset.peerId] ?? '';
+        el('box').contentEditable = row.dataset.peerId !== '-1003';
+        button();
+      }, 80);
+    });
+    el('box').addEventListener('input', () => { button(); drafts[el('open-name').dataset.peerId] = el('box').innerText; });
+    document.addEventListener('paste', (event) => {
+      event.preventDefault();
+      const text = event.clipboardData.getData('text/plain').replaceAll('<', '&lt;').replaceAll('\n', '<br>');
+      document.execCommand('insertHTML', false, text);
+    });
+    el('send').addEventListener('click', () => {
+      if (!el('send').classList.contains('send')) return;
+      window.sent.push({ to: el('open-name').dataset.peerId, text: el('box').innerText });
+      const bubble = Object.assign(document.createElement('div'), { className: 'bubble is-out', innerHTML: '<div class="message"></div>' });
+      bubble.dataset.mid = `${window.sent.length}.0001`;
+      bubble.firstChild.innerText = el('box').innerText;
+      document.querySelector('.bubbles-group').append(bubble);
+      el('box').textContent = '';
+      delete drafts[el('open-name').dataset.peerId];
+      button();
+    });
+    button();
+  }
+</script>
+</body>
+</html>

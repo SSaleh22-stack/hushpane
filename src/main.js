@@ -1,0 +1,696 @@
+'use strict';
+
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const {
+  app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, screen, shell,
+} = require('electron');
+const { PasswordStore } = require('./password');
+const { ScreenMonitor, BlurSwitch } = require('./screens');
+const { WindowsHello } = require('./hello');
+const helloHash = require('./hello-hash');
+const { ChatPage, clearSignIn } = require('./chat-page');
+const { PARTS } = require('./chat-actions');
+const { ALL_IDS, APPS, addAccount, appOf, changeAccount, cleanName, fullName, hasTwin } = require('./accounts');
+const { Inbox } = require('./inbox');
+const { Sender } = require('./sender');
+const { isAllowed } = require('./settings');
+const { SiteIcons } = require('./site-icons');
+const { Updater } = require('./updater');
+const windows = require('./windows');
+const project = require('./project');
+
+// Test runs get their own id, so they cannot take over the installed app's Start menu entry.
+const APP_ID = app.isPackaged ? 'local.whatslock.app' : 'local.whatslock.dev';
+// What the user sees. The internal name (productName in package.json) stays WhatsLock:
+// it names the folder that holds the password and the sign-ins.
+const DISPLAY_NAME = 'Hushpane';
+const IN_WINDOWS = {
+  name: DISPLAY_NAME,
+  oldNames: ['WhatsLock', 'WhatsApp'], // before version 1.2 and 1.6
+  appId: APP_ID,
+  description: 'WhatsApp Web and Telegram Web with a lock and a blur',
+};
+const BAR_HEIGHT = 44;
+const QUICK_LOCK_KEYS = (!app.isPackaged && process.env.WHATSLOCK_TEST_KEYS) || 'Control+Alt+L';
+const SHELL_URL = pathToFileURL(path.join(__dirname, 'shell', 'index.html')).href;
+const forTests = (name) => (!app.isPackaged && process.env[name]) || '';
+
+// The official page of each app. ready and signIn: parts of the page that show whether
+// someone is signed in.
+const PAGES = {
+  whatsapp: {
+    startUrl: forTests('WHATSLOCK_TEST_URL') || 'https://web.whatsapp.com/',
+    icon: forTests('WHATSLOCK_TEST_ICONS') || 'https://web.whatsapp.com/favicon.ico',
+    css: require('./blur-whatsapp'),
+    parts: PARTS.whatsapp,
+    signs: { ready: '#pane-side', signIn: '[data-ref] canvas', countInTitle: true },
+  },
+  // Telegram has two official web versions. Version A shows you as online as soon as it
+  // starts, even in the background. Version K waits until it is really used.
+  telegram: {
+    startUrl: forTests('WHATSLOCK_TEST_TELEGRAM') || 'https://web.telegram.org/k/',
+    icon: forTests('WHATSLOCK_TEST_ICONS') || 'https://web.telegram.org/k/assets/img/favicon.ico',
+    css: require('./blur-telegram'),
+    parts: PARTS.telegram,
+    signs: { ready: 'body:not(.has-auth-pages) #page-chats', signIn: '#auth-pages' },
+  },
+};
+const HOME = 'home';
+const SEND = 'send'; // "Send to several chats"
+const partitionOf = (id) => `persist:${id}`;
+
+const chats = {}; // the page of each account, by the account's id
+const inbox = new Inbox();
+const everyChat = () => Object.values(chats);
+const idOf = (contents) => Object.keys(chats).find((id) => chats[id].owns(contents));
+
+let win = null;
+let current = HOME; // what is in front: Home, the send screen, or an account's id
+let store = null;
+let screens = null;
+let hello = null;
+let helloAvailable = false;
+let quickLockTaken = false;
+let phase = 'locked'; // setup | locked | open | settings | changing
+let busy = false;
+let lockCount = 0;
+let closing = false;
+let quitting = false; // really stop, also when the app keeps running after closing
+let lastShellState = '';
+let tray = null;
+let icons = null;
+let updater = null;
+let listed = null; // the chats that the send screen shows: { account, chats }
+const blurSwitch = new BlurSwitch();
+const sender = new Sender({ changed: () => sync() });
+
+// --- State -------------------------------------------------------------------
+
+// away: this page must look offline, because nobody is looking at it. While the app sends
+// messages from an account, that account is in use.
+function privacyState(chat) {
+  const locked = phase !== 'open';
+  const { blur } = blurSwitch.apply(screens.status);
+  const id = Object.keys(chats).find((key) => chats[key] === chat);
+  const seen = chat.inFront() && win && !win.isDestroyed() && !win.isMinimized() && win.isVisible();
+  const { accounts, settings } = store;
+  const own = accounts.find((item) => item.id === id);
+  return {
+    blur, strength: settings.strength, away: !seen && sender.account !== id,
+    private: blur || locked || settings.hideNames, quiet: own?.quiet === true,
+    account: hasTwin(accounts, id) ? own?.name : '',
+  };
+}
+
+// Names and messages only leave this process while the app is unlocked and needs them.
+function accountList() {
+  if (phase !== 'open' && phase !== 'settings') return [];
+  return store.accounts.map(({ id, name, quiet = false }) => ({
+    id, name, quiet, app: appOf(id), appName: APPS[appOf(id)], full: fullName({ id, name }),
+    lastAt: inbox.lastAt(id), ...chats[id].summary(inbox.lastAt(id)),
+  }));
+}
+
+function shellState() {
+  const { blur, reason } = blurSwitch.apply(screens.status);
+  const unlocked = ['open', 'settings'].includes(phase);
+  return {
+    phase, blur, reason, helloAvailable, quickLockTaken, current,
+    accounts: accountList(),
+    messages: phase === 'open' && current === HOME ? inbox.messages : [],
+    sending: phase === 'open' && current === SEND ? sender.state : null,
+    loadFailed: chats[current]?.loadFailed ?? false,
+    settings: { ...store.settings, startWithWindows: phase === 'settings' && windows.startsWithWindows() },
+    update: unlocked ? updater.state : null,
+    waitSeconds: Math.ceil(store.waitMs / 1000),
+  };
+}
+
+function sync() {
+  if (!win || win.isDestroyed()) return;
+
+  for (const chat of everyChat()) chat.tell(privacyState(chat));
+
+  const state = shellState();
+  const shellKey = JSON.stringify(state);
+  if (shellKey !== lastShellState) {
+    win.webContents.send('shell:state', state);
+    lastShellState = shellKey;
+  }
+
+  for (const chat of everyChat()) chat.place(BAR_HEIGHT);
+}
+
+function setPhase(next) {
+  phase = next;
+  sync();
+  focusContent();
+}
+
+function focusContent() {
+  if (!win || win.isDestroyed() || !win.isFocused()) return;
+  const chat = chats[current];
+  if (chat?.view && chat.inFront() && !chat.loadFailed) chat.view.webContents.focus();
+  else win.webContents.focus();
+}
+
+// Sending goes on until it is done, stopped or locked, so its screen stays in front.
+function bringForward(id) {
+  if (sender.running) return;
+  if (current === SEND) leaveSending();
+  if (current !== id && win.isFullScreen()) win.setFullScreen(false);
+  current = id;
+  sync();
+  focusContent();
+}
+
+function leaveSending() {
+  sender.clear();
+  listed = null;
+}
+
+function lock() {
+  lockCount += 1;
+  hello.cancel(); // a question that is still open must not unlock the app later
+  if (phase === 'setup' || phase === 'locked') return;
+  // Hide first, so nothing is left on screen when the PC wakes up.
+  for (const { view } of everyChat()) if (view) view.setVisible(false);
+  if (win.isFullScreen()) win.setFullScreen(false);
+  sender.stop();
+  listed = null;
+  // Opens after unlocking, unless a notification is clicked before that. If this stopped
+  // a message to several chats, the user first sees who got it.
+  current = sender.hasJob ? SEND : HOME;
+  setPhase('locked');
+}
+
+// Works from any program: nothing is left to see, on screen or in the taskbar preview.
+function quickLock() {
+  lock();
+  if (win && !win.isDestroyed()) win.minimize();
+}
+
+// Colours that Windows draws itself; the rest is in shell.css.
+const barColors = () => (nativeTheme.shouldUseDarkColors
+  ? { color: '#171d23', symbolColor: '#e7ecf1', height: BAR_HEIGHT - 1 }
+  : { color: '#f7f9fb', symbolColor: '#16212e', height: BAR_HEIGHT - 1 });
+const pageColor = () => (nativeTheme.shouldUseDarkColors ? '#1c242c' : '#ffffff');
+
+function paint() {
+  if (!win || win.isDestroyed()) return;
+  win.setTitleBarOverlay(barColors());
+  win.setBackgroundColor(pageColor());
+  for (const chat of everyChat()) chat.paint();
+}
+
+const useTheme = () => { nativeTheme.themeSource = store.settings.theme === 'auto' ? 'system' : store.settings.theme; };
+
+function quit() {
+  quitting = true;
+  win.close();
+}
+
+function applySettings() {
+  const { hide, quickLock: wanted, keepRunning } = store.settings;
+  useTheme();
+  if (keepRunning && !tray) {
+    tray = windows.createTray({ icon: path.join(__dirname, 'icon.ico'), name: DISPLAY_NAME, open: bringToFront, quit });
+  } else if (!keepRunning && tray) {
+    tray.destroy();
+    tray = null;
+  }
+  win.setContentProtection(hide);
+  if (globalShortcut.isRegistered(QUICK_LOCK_KEYS)) globalShortcut.unregister(QUICK_LOCK_KEYS);
+  quickLockTaken = wanted && !globalShortcut.register(QUICK_LOCK_KEYS, quickLock);
+  sync();
+}
+
+function lockWhenAway() {
+  const { awayMinutes } = store.settings;
+  if (awayMinutes && !['setup', 'locked'].includes(phase) && powerMonitor.getSystemIdleTime() >= awayMinutes * 60) lock();
+}
+
+function everySecond() {
+  lockWhenAway();
+  if (store.settings.dailyCheck && phase !== 'setup' && updater.isDue) updater.check();
+  sync();
+}
+
+// The files in this folder were checked before.
+async function installUpdate(folder) {
+  const restart = await windows.applyUpdate(folder);
+  quitting = true;
+  lock();
+  win.hide();
+  setTimeout(restart, 1000); // so the chat pages can still say that nobody is there
+}
+
+async function checkHello() {
+  helloAvailable = await hello.available();
+  sync();
+}
+
+const askHello = () => hello.ask(win.getNativeWindowHandle().readBigUInt64LE());
+
+function bringToFront() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function layout() {
+  if (!win || win.isDestroyed()) return;
+  for (const chat of everyChat()) chat.place(BAR_HEIGHT);
+}
+
+// Makes the pages match the list of accounts.
+function matchAccounts() {
+  const { accounts } = store;
+  for (const { id } of accounts) {
+    const kind = appOf(id);
+    if (chats[id]) continue;
+    chats[id] = new ChatPage({ kind, name: APPS[kind], partition: partitionOf(id), ...PAGES[kind] }, {
+      window: () => win,
+      inFront: () => phase === 'open' && current === id,
+      inUse: () => sender.account === id,
+      changed: () => { sync(); focusContent(); },
+    });
+    chats[id].prepareSession();
+  }
+  for (const id of Object.keys(chats)) {
+    if (accounts.some((account) => account.id === id)) continue;
+    chats[id].close();
+    delete chats[id];
+  }
+  if (current !== HOME && !chats[current]) current = HOME;
+  // Two accounts in the same app also need room for a name in the bar.
+  if (!win || win.isDestroyed()) return;
+  const least = accounts.some(({ id }) => hasTwin(accounts, id)) ? 760 : 640;
+  win.setMinimumSize(least, 480);
+  const { width, height } = win.getNormalBounds();
+  if (width < least && !win.isMaximized() && !win.isMinimized() && !win.isFullScreen()) win.setSize(least, height);
+}
+
+function openChats() {
+  for (const chat of everyChat()) {
+    chat.open();
+    icons.fetch(chat.kind, chat.partition);
+  }
+  layout();
+}
+
+// Also clears accounts that are not on the list, in case the list was lost.
+async function signOutEverywhere() {
+  leaveSending();
+  inbox.clear();
+  for (const chat of everyChat()) chat.close();
+  await Promise.all(ALL_IDS.map((id) => clearSignIn(partitionOf(id))));
+}
+
+// --- Messages from the app's own window ------------------------------------------
+
+function handle(channel, action) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    const fromShell = win && !win.isDestroyed() && event.sender === win.webContents
+      && event.senderFrame && event.senderFrame.url === SHELL_URL;
+    if (!fromShell) throw new Error('Not allowed');
+    return action(...args);
+  });
+}
+
+async function exclusive(action) {
+  if (busy) return { error: 'Please wait.' };
+  busy = true;
+  try { return await action(); } finally { busy = false; }
+}
+
+// When a wait has started, the lock screen shows the countdown from the state.
+function wrongPassword() {
+  sync();
+  return { error: 'Wrong password. Try again.' };
+}
+
+function registerIpc() {
+  handle('shell:get', () => shellState());
+
+  handle('shell:setup', (password) => exclusive(async () => {
+    if (phase !== 'setup') return { error: 'A password is already set.' };
+    const problem = PasswordStore.problemWith(password);
+    if (problem) return { error: problem };
+    // Never attach a new password to an old session: otherwise deleting the
+    // password file would be a way around the lock.
+    await signOutEverywhere();
+    await store.set(password);
+    matchAccounts();
+    openChats();
+    current = store.accounts[0].id; // to sign in
+    setPhase('open');
+    return {};
+  }));
+
+  handle('shell:unlock', (password) => exclusive(async () => {
+    if (phase !== 'locked') return {};
+    const startedAt = lockCount;
+    if (!(await store.check(password))) return wrongPassword();
+    if (lockCount !== startedAt) return { error: 'Windows was locked. Enter the password again.' };
+    openChats();
+    setPhase('open');
+    return {};
+  }));
+
+  // Windows Hello has its own limit on wrong tries, so it also works during a wait.
+  handle('shell:unlock-hello', () => exclusive(async () => {
+    if (phase !== 'locked') return {};
+    if (!store.settings.hello) return { error: 'Windows Hello is not turned on.' };
+    const startedAt = lockCount;
+    if (!(await askHello())) return { error: 'Windows Hello did not unlock the app. Try again or use your password.' };
+    if (lockCount !== startedAt || phase !== 'locked') return { error: 'Windows was locked. Please try again.' };
+    store.forgetFailures();
+    openChats();
+    setPhase('open');
+    return {};
+  }));
+
+  handle('shell:set', (name, value) => exclusive(async () => {
+    if (phase !== 'settings') return { error: 'Unlock the app first.' };
+    if (name === 'startWithWindows' && typeof value === 'boolean') {
+      windows.startWithWindows(value);
+      sync();
+      return windows.startsWithWindows() === value ? {} : { error: 'Windows did not save this. You can also set it in Windows Settings, under Apps, Startup.' };
+    }
+    if (!isAllowed(name, value)) return { error: 'Unknown setting.' };
+    if (name === 'hello' && value) {
+      // Ask once now, so it is certain that it works before it is needed.
+      const confirmed = await askHello();
+      if (phase !== 'settings') return {};
+      if (!confirmed) return { error: 'Windows Hello did not confirm that it is you, so it stays off.' };
+    }
+    store.saveSetting(name, value);
+    applySettings();
+    if (name === 'quickLock' && quickLockTaken) {
+      return { error: 'Another program already uses Ctrl + Alt + L, so quick lock does not work now.' };
+    }
+    return {};
+  }));
+
+  handle('shell:change', (current, next) => exclusive(async () => {
+    if (phase !== 'changing') return { error: 'Unlock the app first.' };
+    const problem = PasswordStore.problemWith(next);
+    if (problem) return { error: problem };
+    if (!(await store.check(current))) return wrongPassword();
+    await store.set(next);
+    if (phase === 'changing') setPhase('open');
+    return {};
+  }));
+
+  handle('shell:open-settings', () => {
+    if (phase !== 'open' || current === SEND) return;
+    setPhase('settings');
+    checkHello();
+  });
+  handle('shell:close-settings', () => { if (phase === 'settings') setPhase('open'); });
+  handle('shell:start-change', () => { if (phase === 'settings') setPhase('changing'); });
+  handle('shell:cancel-change', () => { if (phase === 'changing') setPhase('settings'); });
+  handle('shell:lock', () => lock());
+  handle('shell:blur', (on) => {
+    if (phase !== 'open') return;
+    if (on) blurSwitch.turnOn(screens.status);
+    else blurSwitch.turnOff(screens.status);
+    sync();
+    focusContent(); // so typing goes to the chat again
+  });
+  handle('shell:show', (id) => {
+    if (phase === 'open' && (id === HOME || Object.hasOwn(chats, id))) bringForward(id);
+  });
+  handle('shell:icons', () => icons.all);
+
+  // --- Send to several chats
+  handle('shell:open-send', () => {
+    if (phase === 'open' && current === HOME) bringForward(SEND);
+  });
+  handle('shell:list-chats', async (id) => {
+    if (phase !== 'open' || current !== SEND || sender.hasJob || !Object.hasOwn(chats, id)) return { error: 'Open the send screen first.' };
+    const found = await chats[id].listChats().catch(() => null);
+    if (phase !== 'open' || current !== SEND) return {}; // locked or left in the meantime
+    if (!found) return { error: 'This account is not ready. Open it to see if it is signed in, then come back.' };
+    if (!found.length) return { error: 'No chats found. Open this account so that its chat list is visible, then come back.' };
+    listed = { account: id, chats: found };
+    return { chats: found.map(({ name, twin, group }, i) => ({ id: String(i), name, twin, group })) };
+  });
+  handle('shell:send', (order) => {
+    if (phase !== 'open' || current !== SEND || !listed || listed.account !== order?.account || !Array.isArray(order.chats)) return { error: 'Open the send screen first.' };
+    const chosen = order.chats.map((id) => listed.chats[Number(id)]);
+    if (chosen.includes(undefined)) return { error: 'One of these chats is not in the list any more.' };
+    const { account, text, pause } = order;
+    const error = sender.start({ page: chats[account], account, chats: chosen, text, pause });
+    sync();
+    return error ? { error } : {};
+  });
+  handle('shell:stop-send', () => sender.stop());
+
+  // --- Updates
+  handle('shell:check-update', () => { if (phase === 'settings') updater.check(); });
+  handle('shell:update', () => { if (phase === 'settings') updater.update(); });
+  handle('shell:update-later', () => {
+    if (phase !== 'settings') return;
+    updater.wait();
+    setPhase('open');
+  });
+  handle('shell:open-project', () => { if (phase === 'settings' && project) shell.openExternal(`https://github.com/${project}`); });
+
+  handle('shell:retry', () => {
+    if (phase !== 'open' || !chats[current]) return;
+    chats[current].load();
+    sync();
+  });
+
+  handle('shell:add-account', (kind, name) => exclusive(async () => {
+    if (phase !== 'settings') return { error: 'Unlock the app first.' };
+    const added = addAccount(store.accounts, kind, name);
+    if (!added) return { error: 'This app already has two accounts.' };
+    // Never show an older sign-in that was left behind in this place.
+    await clearSignIn(partitionOf(added.id));
+    store.saveAccounts(added.accounts);
+    matchAccounts();
+    if (phase !== 'settings') return {}; // locked in the meantime
+    openChats();
+    current = added.id;
+    setPhase('open');
+    return {};
+  }));
+  handle('shell:rename-account', (id, name) => {
+    const wanted = cleanName(name);
+    if (phase !== 'settings' || !wanted) return;
+    store.saveAccounts(changeAccount(store.accounts, id, { name: wanted }));
+    sync();
+  });
+  handle('shell:quiet-account', (id, quiet) => {
+    if (phase !== 'settings') return;
+    store.saveAccounts(changeAccount(store.accounts, id, { quiet: quiet === true }));
+    sync();
+  });
+  handle('shell:remove-account', (id) => exclusive(async () => {
+    const { accounts } = store;
+    if (phase !== 'settings' || !Object.hasOwn(chats, id)) return { error: 'Unlock the app first.' };
+    if (accounts.length < 2) return { error: 'The last account cannot be removed.' };
+    // Sign out first: if this stops halfway, the account is still on the list.
+    await chats[id].signOut();
+    inbox.forget(id);
+    store.saveAccounts(accounts.filter((account) => account.id !== id));
+    matchAccounts();
+    sync();
+    return {};
+  }));
+
+  // The lock screen and Settings ask for confirmation before they send this.
+  handle('shell:reset', () => exclusive(async () => {
+    if (phase !== 'locked' && phase !== 'settings') return {};
+    await signOutEverywhere();
+    store.clear();
+    windows.startWithWindows(false);
+    matchAccounts();
+    current = HOME;
+    applySettings();
+    setPhase('setup');
+    return {};
+  }));
+
+  ipcMain.on('chat:start', (event) => {
+    const chat = chats[idOf(event.sender)];
+    event.returnValue = chat
+      ? { name: chat.name, css: chat.css, signs: chat.signs, privacy: privacyState(chat) }
+      : { name: '', css: '', signs: null, privacy: { blur: true, strength: 'normal', away: true, private: true, quiet: false, account: '' } };
+  });
+  // A notification was clicked. While locked, this only decides what opens after unlocking.
+  ipcMain.on('chat:activate', (event) => {
+    const id = idOf(event.sender);
+    if (!id) return;
+    bringForward(id);
+    bringToFront();
+  });
+  ipcMain.on('chat:message', (event, from, text) => {
+    const id = idOf(event.sender);
+    if (!id) return;
+    inbox.add(id, from, text);
+    sync();
+  });
+  ipcMain.on('chat:report', (event, report) => {
+    const id = idOf(event.sender);
+    if (!id) return;
+    chats[id].report(report ?? undefined);
+    sync();
+  });
+}
+
+// --- Window ----------------------------------------------------------------------
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    minWidth: 640,
+    minHeight: 480,
+    show: false,
+    title: DISPLAY_NAME,
+    icon: path.join(__dirname, 'icon.ico'),
+    backgroundColor: pageColor(),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: barColors(),
+    webPreferences: {
+      preload: path.join(__dirname, 'shell', 'preload.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      devTools: !app.isPackaged,
+      spellcheck: false,
+    },
+  });
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const show = () => {
+    if (!win.isDestroyed() && !win.isVisible() && !win.isMinimized()) win.show();
+  };
+  win.once('ready-to-show', show);
+  setTimeout(show, 3000).unref(); // in case Windows is slow to draw the first picture
+
+  for (const event of ['minimize', 'restore', 'show', 'hide']) win.on(event, sync);
+  for (const event of ['resize', 'maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) {
+    win.on(event, layout);
+  }
+  win.on('focus', focusContent);
+  // Telegram does not say "offline" when its page just disappears. So first tell the
+  // pages that nobody is looking, and give them a moment to pass it on.
+  win.on('close', (event) => {
+    if (closing) return;
+    if (store.settings.keepRunning && !quitting && phase !== 'setup') {
+      event.preventDefault();
+      lock();
+      win.hide();
+      return;
+    }
+    if (phase !== 'open') return; // they already know
+    event.preventDefault();
+    closing = true;
+    lock();
+    win.hide();
+    setTimeout(() => win.close(), 1000);
+  });
+  win.loadURL(SHELL_URL);
+}
+
+function start() {
+  try {
+    store = new PasswordStore(path.join(app.getPath('userData'), 'lock.json'));
+  } catch (error) {
+    dialog.showErrorBox(DISPLAY_NAME, `The settings file could not be read, so the app will close.\n\n${error.message}`);
+    app.exit(1);
+    return;
+  }
+  phase = store.hasPassword ? 'locked' : 'setup';
+
+  const helpers = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', 'build');
+  hello = new WindowsHello({ helperPath: path.join(helpers, 'Hello.exe'), sha256: helloHash });
+  screens = new ScreenMonitor({
+    helperPath: path.join(helpers, 'ScreenWatch.exe'),
+    countDisplays: () => screen.getAllDisplays().length,
+    store,
+  });
+  screens.on('change', sync);
+  for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, sync);
+
+  // Locking on wake as well covers a missed event while the PC was going to sleep.
+  for (const event of ['lock-screen', 'suspend', 'resume']) powerMonitor.on(event, lock);
+
+  const data = (name) => path.join(app.getPath('userData'), name);
+  icons = new SiteIcons({
+    file: data('site-icons.json'),
+    urls: Object.fromEntries(Object.entries(PAGES).map(([kind, page]) => [kind, page.icon])),
+    changed: () => { if (!win.isDestroyed()) win.webContents.send('shell:icons', icons.all); },
+  });
+  updater = new Updater({
+    base: forTests('WHATSLOCK_TEST_UPDATES') || (project && `https://github.com/${project}/releases/latest/download`),
+    publicKey: forTests('WHATSLOCK_TEST_UPDATE_KEY') || require('./update-key'),
+    version: require('../package.json').version,
+    store,
+    file: data('update.json'),
+    folder: path.join(app.getPath('temp'), 'hushpane-update'),
+    changed: sync,
+    install: installUpdate,
+  });
+
+  useTheme();
+  nativeTheme.on('updated', paint);
+  Menu.setApplicationMenu(null);
+  registerIpc();
+  createWindow();
+  matchAccounts();
+  applySettings();
+  screens.start();
+  checkHello();
+  windows.ensureShortcut(IN_WINDOWS);
+  setInterval(everySecond, 1000).unref();
+}
+
+const debugging = ['remote-debugging-port', 'remote-debugging-pipe'].some((name) => app.commandLine.hasSwitch(name));
+
+if (app.isPackaged && windows.isInstallerCall(process.argv, IN_WINDOWS)) {
+  app.exit(0);
+} else if ((app.isPackaged && debugging) || !app.requestSingleInstanceLock()) {
+  app.exit(0);
+} else {
+  app.setAppUserModelId(APP_ID);
+  app.on('second-instance', bringToFront);
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => {
+    if (screens) screens.stop();
+    if (hello) hello.cancel();
+  });
+  app.whenReady().then(start);
+}
+
+if (!app.isPackaged) {
+  module.exports = {
+    get win() { return win; },
+    chats,
+    inbox,
+    get current() { return current; },
+    get phase() { return phase; },
+    get store() { return store; },
+    get screens() { return screens; },
+    get hello() { return hello; },
+    get tray() { return tray; },
+    get updater() { return updater; },
+    sender,
+    everySecond,
+    QUICK_LOCK_KEYS,
+    quickLock,
+    sync,
+    privacyState,
+  };
+}

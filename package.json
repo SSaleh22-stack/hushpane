@@ -1,0 +1,24 @@
+{
+  "name": "whatslock",
+  "productName": "WhatsLock",
+  "version": "1.6.0",
+  "description": "A lock and a privacy blur for WhatsApp Web and Telegram Web on Windows",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "helper": "node scripts/build-helper.js",
+    "icon": "electron scripts/make-icon.js",
+    "start": "electron .",
+    "test": "node scripts/test.js",
+    "build": "node scripts/build.js",
+    "installer": "node scripts/installer.js",
+    "release": "node scripts/release.js"
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2",
+    "electron-winstaller": "5.4.4"
+  }
+}

@@ -1,0 +1,260 @@
+'use strict';
+// The bar, the lock screens and Home. Settings are in settings.js, sending to several
+// chats is in send.js, and start.js begins when all of them are there.
+
+const app = window.lockApp;
+const $ = (id) => document.getElementById(id);
+const PANELS = ['setup', 'locked', 'home', 'send', 'settings', 'changing', 'failed'];
+const DIALOGS = ['reset', 'add', 'remove', 'confirm'];
+const lockedForm = $('locked').querySelector('form');
+let shown = null;
+let waiting = false;
+let accounts = [];
+let icons = {}; // of the sites themselves; until they are there, a simple mark
+
+const waitText = (seconds) => {
+  const left = seconds > 90 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds} second${seconds === 1 ? '' : 's'}`;
+  return `Too many wrong tries. Try again in ${left}.`;
+};
+
+function showWait(form, seconds) {
+  const blocked = seconds > 0;
+  if (!blocked && !waiting) return;
+  form.elements.current.disabled = blocked;
+  form.querySelector('[type="submit"]').disabled = blocked;
+  form.querySelector('.error').textContent = blocked ? waitText(seconds) : '';
+  if (waiting && !blocked) form.elements.current.focus();
+  waiting = blocked;
+}
+
+// Fills a box with one element for each item. Elements that are already there stay, so
+// focus and the mouse pointer are not disturbed. Names and messages are only ever set
+// as plain text, never as HTML.
+function fill(box, template, items, draw) {
+  const old = new Map([...box.querySelectorAll(':scope > [data-item]')].map((element) => [element.dataset.item, element]));
+  const wanted = new Set(items.map(({ id }) => id));
+  for (const [id, element] of old) if (!wanted.has(id)) element.remove();
+  const first = box.children.length - box.querySelectorAll(':scope > [data-item]').length;
+  items.forEach((item, i) => {
+    let element = old.get(item.id);
+    if (!element) {
+      element = $(template).content.firstElementChild.cloneNode(true);
+      element.dataset.item = item.id;
+    }
+    draw(element, item);
+    const place = box.children[first + i];
+    if (place !== element) box.insertBefore(element, place ?? null);
+  });
+}
+
+const put = (element, text) => { if (element.textContent !== text) element.textContent = text; };
+function setLogo(image, name) {
+  const source = icons[name] ?? `mark-${name}.svg`;
+  image.dataset.app = name;
+  if (image.getAttribute('src') !== source) image.src = source;
+}
+function useIcons(next) {
+  icons = next;
+  for (const image of document.querySelectorAll('img[data-app]')) setLogo(image, image.dataset.app);
+}
+const chatsText = (count) => `${count} unread chat${count === 1 ? '' : 's'}`;
+
+function timeText(at) {
+  const date = new Date(at);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days === 0) return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return days === 1 ? 'Yesterday' : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+function renderTabs(current) {
+  fill($('tabs'), 'tab', accounts, (tab, account) => {
+    const shown = account.unread > 0 && account.id !== current;
+    tab.dataset.id = account.id;
+    tab.title = account.full;
+    tab.setAttribute('aria-label', account.full + (shown ? `, ${chatsText(account.unread)}` : ''));
+    setLogo(tab.querySelector('img'), account.app);
+    put(tab.querySelector('.label'), account.name);
+    tab.querySelector('.count').hidden = !shown;
+    put(tab.querySelector('.count'), account.unread > 99 ? '99+' : String(account.unread || ''));
+  });
+  for (const tab of $('tabs').children) tab.setAttribute('aria-pressed', String(tab.dataset.id === current));
+}
+
+const CARDS = {
+  loading: ['Loading…', ''],
+  unknown: ['No information', 'Open it to check'],
+  failed: ['Did not load', 'Open it to try again'],
+  signin: ['Not signed in', 'Open it to sign in'],
+};
+
+function summaryText() {
+  const ready = accounts.filter((account) => account.state === 'ready');
+  if (!ready.length) return 'Your accounts';
+  if (ready.some((account) => account.unread === null)) return 'You have new messages';
+  const total = ready.reduce((sum, account) => sum + account.unread, 0);
+  if (!total) return 'No unread messages';
+  return total === 1 ? '1 chat with unread messages' : `${total} chats with unread messages`;
+}
+
+function renderHome({ messages }) {
+  put($('summary'), summaryText());
+  fill($('cards'), 'card', accounts, (card, account) => {
+    const { state, unread, lastAt } = account;
+    const [text, note] = CARDS[state] ?? [
+      unread === null ? 'New messages' : unread ? chatsText(unread) : 'Nothing new',
+      lastAt ? `Last message ${timeText(lastAt)}` : 'No messages since opening',
+    ];
+    card.dataset.id = account.id;
+    card.classList.toggle('attention', state === 'signin' || state === 'failed');
+    setLogo(card.querySelector('img'), account.app);
+    put(card.querySelector('b'), account.name);
+    put(card.querySelector('.who small'), account.name === account.appName ? '' : account.appName);
+    put(card.querySelector('strong'), text);
+    put(card.querySelector('.when'), note);
+  });
+  $('no-messages').hidden = messages.length > 0;
+  $('messages').hidden = !messages.length;
+  fill($('messages'), 'message', messages, (row, message) => {
+    const account = accounts.find(({ id }) => id === message.account);
+    row.dataset.id = message.account;
+    setLogo(row.querySelector('img'), account.app);
+    put(row.querySelector('.account'), account.name);
+    put(row.querySelector('b'), message.from);
+    put(row.querySelector('.text .private'), message.text);
+    put(row.querySelector('time'), timeText(message.at));
+  });
+}
+
+// Leaves things out of the top bar, one after the other, until the rest fits.
+// Two accounts in the same app have the same logo. Then the names matter more than the
+// note about the blur, and the one in front keeps its name.
+const LEAVE_OUT = ['reason', 'names', 'counts', 'note', 'update'];
+const LEAVE_OUT_TWINS = ['reason', 'home', 'note', 'long', 'others', 'counts', 'update'];
+function fitBar() {
+  const bar = document.querySelector('.bar');
+  const end = () => bar.clientWidth - parseFloat(getComputedStyle(bar).paddingRight) + 0.5;
+  const twins = accounts.some((account) => accounts.some((other) => other !== account && other.app === account.app));
+  const order = twins ? LEAVE_OUT_TWINS : LEAVE_OUT;
+  for (let step = 0; step <= order.length; step += 1) {
+    bar.dataset.fit = order.slice(0, step).join(' ');
+    if ($('actions').hidden || $('actions').getBoundingClientRect().right <= end()) return;
+  }
+}
+
+function render(state) {
+  const front = ['home', 'send'].includes(state.current) ? state.current : state.loadFailed ? 'failed' : null;
+  const panel = state.phase === 'open' ? front : state.phase;
+  accounts = state.accounts;
+  for (const id of PANELS) $(id).hidden = id !== panel;
+
+  // The bar with the accounts. The send screen has only one way out: its own buttons.
+  const open = state.phase === 'open' && panel !== 'send';
+  document.body.classList.toggle('blurred', state.blur);
+  document.body.dataset.strength = state.settings.strength;
+  $('actions').hidden = !open;
+  $('tabs').hidden = !open;
+  for (const element of document.querySelectorAll('.logo, .name')) element.toggleAttribute('hidden', open); // the logo is a drawing, without .hidden
+  put($('failed-name'), accounts.find(({ id }) => id === state.current)?.full ?? '');
+  $('status').hidden = !(open && state.blur);
+  $('reason').textContent = state.reason && `: ${state.reason}`;
+  $('blur').textContent = state.blur ? 'Turn blur off' : 'Turn blur on';
+  $('blur').dataset.next = state.blur ? 'off' : 'on';
+
+  renderTabs(state.current);
+  renderHome(state);
+  $('update-ready').hidden = !(state.update?.ready && !state.update.later);
+  $('hello-unlock').hidden = !(state.settings.hello && state.helloAvailable);
+  renderSettings(state);
+  renderSend(state, panel === 'send' && shown !== 'send');
+  fitBar();
+
+  if (panel !== shown) {
+    shown = panel;
+    waiting = false;
+    for (const id of DIALOGS) $(id).close();
+    for (const error of document.querySelectorAll('.error')) error.textContent = '';
+    for (const form of document.forms) {
+      form.reset();
+      for (const field of form.elements) field.disabled = false;
+    }
+    if (panel === 'home') $('home').focus();
+    else if (panel === 'settings') $('pages').querySelector('[aria-current="page"]').focus();
+    else if (panel === 'send') focusSend();
+    else if (panel) $(panel).querySelector('input:enabled, button').focus();
+  }
+  if (panel === 'locked' || panel === 'changing') showWait($(panel).querySelector('form'), state.waitSeconds);
+}
+
+function onSubmit(form, action) {
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const error = form.querySelector('.error');
+    const button = form.querySelector('[type="submit"]');
+    const { current, next, repeat } = form.elements;
+    error.textContent = '';
+
+    if (repeat && next.value !== repeat.value) {
+      error.textContent = 'The two passwords do not match.';
+      repeat.select();
+      return;
+    }
+
+    button.disabled = true;
+    try {
+      const result = await action({ current: current?.value, next: next?.value });
+      if (result.error && !waiting) {
+        error.textContent = result.error;
+        (current || next).select();
+      }
+    } catch {
+      error.textContent = 'Something went wrong. Please try again.';
+    } finally {
+      button.disabled = waiting;
+    }
+  });
+}
+
+onSubmit($('setup').querySelector('form'), ({ next }) => app.setup(next));
+onSubmit(lockedForm, ({ current }) => app.unlock(current));
+onSubmit($('changing').querySelector('form'), ({ current, next }) => app.change(current, next));
+
+// The buttons in the bar, the cards and the messages all open the account they belong to.
+for (const id of ['tabs', 'cards', 'messages']) {
+  $(id).addEventListener('click', (event) => {
+    const button = event.target.closest('[data-id]');
+    if (button) app.show(button.dataset.id);
+  });
+}
+window.addEventListener('resize', fitBar);
+
+$('lock').addEventListener('click', () => app.lock());
+$('blur').addEventListener('click', () => app.setBlur($('blur').dataset.next === 'on'));
+
+$('hello-unlock').addEventListener('click', async () => {
+  const error = lockedForm.querySelector('.error');
+  $('hello-unlock').disabled = true;
+  if (!waiting) error.textContent = '';
+  try {
+    const result = await app.unlockWithHello();
+    if (result.error && !waiting) error.textContent = result.error;
+  } catch {
+    error.textContent = 'Something went wrong. Please try again.';
+  } finally {
+    $('hello-unlock').disabled = false;
+  }
+});
+
+$('cancel').addEventListener('click', () => app.cancelChange());
+$('retry').addEventListener('click', () => app.retry());
+
+$('forgot').addEventListener('click', () => $('reset').showModal());
+$('reset-cancel').addEventListener('click', () => $('reset').close());
+$('reset-confirm').addEventListener('click', async () => {
+  $('reset-confirm').disabled = true;
+  try {
+    await app.reset();
+  } finally {
+    $('reset-confirm').disabled = false;
+    $('reset').close();
+  }
+});
