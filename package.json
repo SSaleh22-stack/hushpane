@@ -1,7 +1,7 @@
 {
   "name": "whatslock",
   "productName": "WhatsLock",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "A lock and a privacy blur for WhatsApp Web and Telegram Web on Windows",
   "license": "MIT",
   "private": true,

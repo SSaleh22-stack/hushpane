@@ -8,7 +8,7 @@ Hushpane is independent. WhatsApp, Meta and Telegram did not make it and do not 
 
 - **Lock.** Asks for your password when it opens, when Windows locks or sleeps, with Ctrl + Alt + L, and after a time without mouse and keyboard if you want that. Windows Hello can be used too.
 - **Offline when minimized.** The chat pages are told that nobody is looking, so you do not appear online. Notifications keep arriving.
-- **Blur.** Names, messages and pictures are blurred while a second screen is connected, or whenever you turn it on. Point at a chat or message to read only that one.
+- **Blur.** Names, messages and pictures are blurred while a second screen is connected. In Settings you can also keep it always off or always on, and a button turns it on or off at any time. Point at a chat or message to read only that one.
 - **Home.** Unread chats and the latest messages of all accounts on one page. Up to two accounts in each app.
 - **Send to several chats.** Up to 20 chats, one after the other, with a pause of 5 to 60 seconds.
 - **Themes and settings.** Light, dark or the same as Windows.

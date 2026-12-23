@@ -13,14 +13,26 @@ function decide({ appCount, helper, hasBuiltInScreen }) {
   return { blur: false, reason: '', count };
 }
 
+// What the user chose in Settings goes before the number of screens.
+function applyChoice(status, choice) {
+  if (choice === 'off') return { ...status, blur: false, reason: '' };
+  return choice === 'on' ? { ...status, blur: true } : status;
+}
+
 // Remembers what the user chose with the blur button. Nothing here is saved to disk.
 //
 // Turned off: only for the screens connected at that moment. As soon as one is added,
 // or all of them were removed, it is forgotten, so the next screen blurs again.
-// Turned on with one screen: stays on until the user turns it off.
+// Turned on while it was off: stays on until the user turns it off.
 class BlurSwitch {
   #offCount = null; // null: the user did not turn the blur off
   #on = false;
+
+  // After a change in Settings, that choice counts at once.
+  forget() {
+    this.#offCount = null;
+    this.#on = false;
+  }
 
   turnOff(status) {
     this.#on = false;
@@ -99,4 +111,4 @@ class ScreenMonitor extends EventEmitter {
   }
 }
 
-module.exports = { ScreenMonitor, BlurSwitch, decide };
+module.exports = { ScreenMonitor, BlurSwitch, applyChoice, decide };

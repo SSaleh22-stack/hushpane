@@ -6,7 +6,7 @@ const {
   app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, screen, shell,
 } = require('electron');
 const { PasswordStore } = require('./password');
-const { ScreenMonitor, BlurSwitch } = require('./screens');
+const { ScreenMonitor, BlurSwitch, applyChoice } = require('./screens');
 const { WindowsHello } = require('./hello');
 const helloHash = require('./hello-hash');
 const { ChatPage, clearSignIn } = require('./chat-page');
@@ -83,6 +83,7 @@ let icons = null;
 let updater = null;
 let listed = null; // the chats that the send screen shows: { account, chats }
 const blurSwitch = new BlurSwitch();
+const screenStatus = () => applyChoice(screens.status, store.settings.blur);
 const sender = new Sender({ changed: () => sync() });
 
 // --- State -------------------------------------------------------------------
@@ -91,7 +92,7 @@ const sender = new Sender({ changed: () => sync() });
 // messages from an account, that account is in use.
 function privacyState(chat) {
   const locked = phase !== 'open';
-  const { blur } = blurSwitch.apply(screens.status);
+  const { blur } = blurSwitch.apply(screenStatus());
   const id = Object.keys(chats).find((key) => chats[key] === chat);
   const seen = chat.inFront() && win && !win.isDestroyed() && !win.isMinimized() && win.isVisible();
   const { accounts, settings } = store;
@@ -113,7 +114,7 @@ function accountList() {
 }
 
 function shellState() {
-  const { blur, reason } = blurSwitch.apply(screens.status);
+  const { blur, reason } = blurSwitch.apply(screenStatus());
   const unlocked = ['open', 'settings'].includes(phase);
   return {
     phase, blur, reason, helloAvailable, quickLockTaken, current,
@@ -388,6 +389,7 @@ function registerIpc() {
       if (!confirmed) return { error: 'Windows Hello did not confirm that it is you, so it stays off.' };
     }
     store.saveSetting(name, value);
+    if (name === 'blur') blurSwitch.forget();
     applySettings();
     if (name === 'quickLock' && quickLockTaken) {
       return { error: 'Another program already uses Ctrl + Alt + L, so quick lock does not work now.' };
@@ -416,8 +418,8 @@ function registerIpc() {
   handle('shell:lock', () => lock());
   handle('shell:blur', (on) => {
     if (phase !== 'open') return;
-    if (on) blurSwitch.turnOn(screens.status);
-    else blurSwitch.turnOff(screens.status);
+    if (on) blurSwitch.turnOn(screenStatus());
+    else blurSwitch.turnOff(screenStatus());
     sync();
     focusContent(); // so typing goes to the chat again
   });

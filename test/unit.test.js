@@ -10,7 +10,7 @@ const { PasswordStore } = require('../src/password');
 const { addAccount, changeAccount, fullName, hasTwin, readAccounts } = require('../src/accounts');
 const { Inbox } = require('../src/inbox');
 const { Sender, problemWith } = require('../src/sender');
-const { BlurSwitch, decide } = require('../src/screens');
+const { BlurSwitch, applyChoice, decide } = require('../src/screens');
 const { WindowsHello } = require('../src/hello');
 const helloHash = require('../src/hello-hash');
 
@@ -119,6 +119,32 @@ test('turning the blur off lasts until a screen is added', () => {
   assert.equal(off(at(1)).apply(at(2)).blur, true, 'cannot be turned off ahead of time');
 });
 
+test('Settings can keep the blur always off or always on, and the button still works', () => {
+  const at = (count) => ({ blur: count >= 2, reason: count >= 2 ? `${count} screens connected` : '', count });
+  const use = (s, choice) => (count) => s.apply(applyChoice(at(count), choice)).blur;
+
+  assert.deepEqual([1, 2].map((count) => applyChoice(at(count), 'auto')), [at(1), at(2)]);
+
+  const off = new BlurSwitch();
+  const seenOff = use(off, 'off');
+  assert.deepEqual([1, 2, 3, 1, 2].map(seenOff), [false, false, false, false, false], 'no screen turns it on');
+  assert.deepEqual(applyChoice({ blur: true, reason: 'checking screens', count: 1 }, 'off'), { blur: false, reason: '', count: 1 }, 'also when the screens are not known');
+  off.turnOn(applyChoice(at(2), 'off'));
+  assert.deepEqual([2, 3, 1].map(seenOff), [true, true, true], 'the button turns it on until it is turned off');
+  off.turnOff(applyChoice(at(1), 'off'));
+  assert.deepEqual([1, 2].map(seenOff), [false, false]);
+
+  const on = new BlurSwitch();
+  const seenOn = use(on, 'on');
+  assert.deepEqual([1, 2, 1].map(seenOn), [true, true, true]);
+  on.turnOff(applyChoice(at(1), 'on'));
+  assert.deepEqual([seenOn(1), seenOn(1), seenOn(2), seenOn(1)], [false, false, true, true], 'off until another screen is connected');
+
+  on.turnOff(applyChoice(at(2), 'on'));
+  on.forget();
+  assert.equal(seenOn(2), true, 'a change in Settings counts at once');
+});
+
 test('the blur can also be turned on with one screen', () => {
   const at = (count) => ({ blur: count >= 2, reason: '', count });
   const s = new BlurSwitch();
@@ -139,7 +165,7 @@ test('settings are kept with the password, and nonsense in the file is ignored',
   const file = tempFile();
   const store = new PasswordStore(file);
   const normal = {
-    theme: 'auto', keepRunning: false, strength: 'normal', awayMinutes: 0, hide: true, quickLock: true, hello: false, hideNames: false, dailyCheck: true,
+    theme: 'auto', keepRunning: false, blur: 'auto', strength: 'normal', awayMinutes: 0, hide: true, quickLock: true, hello: false, hideNames: false, dailyCheck: true,
   };
   assert.deepEqual(store.settings, normal);
   await store.set('sample-pass-1');
@@ -150,7 +176,7 @@ test('settings are kept with the password, and nonsense in the file is ignored',
   const reopened = new PasswordStore(file);
   assert.deepEqual(reopened.settings, { ...normal, hide: false, hello: true, awayMinutes: 15 });
   assert.equal(await reopened.check('sample-pass-2'), true);
-  reopened.data.settings = { theme: 'auto', hide: 'no', hello: 1, awayMinutes: 7, strength: 'none', other: true };
+  reopened.data.settings = { theme: 'auto', hide: 'no', hello: 1, awayMinutes: 7, blur: false, strength: 'none', other: true };
   assert.deepEqual(reopened.settings, normal);
   reopened.clear();
   assert.equal(new PasswordStore(file).settings.hello, false, 'a reset turns Windows Hello off');

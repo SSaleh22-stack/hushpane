@@ -12,7 +12,8 @@ const { app, desktopCapturer, screen, shell } = require('electron');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'whatslock-test-')));
 
-const shots = process.env.WHATSLOCK_SHOTS;
+const shots = process.env.WHATSLOCK_SHOTS; // a folder for pictures
+const wanted = new RegExp(process.env.WHATSLOCK_SHOTS_ONLY ?? ''); // taking them is slow
 const read = (file) => fs.readFileSync(path.join(__dirname, file));
 const pages = { '/': read('fake-whatsapp.html'), '/k/': read('fake-telegram.html') };
 const extra = new Map(); // more files for a test: address, { type, body }
@@ -126,7 +127,7 @@ async function open(keys) {
       return chat.view.webContents.executeJavaScript(`document.elementFromPoint(${x}, ${y})?.closest('[id]')?.id || 'the page'`);
     },
     shot: async (name) => {
-      if (!shots) return;
+      if (!shots || !wanted.test(name)) return;
       const hidden = whats.win.isContentProtected();
       whats.win.setContentProtection(false);
       const picture = await capture();

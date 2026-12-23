@@ -109,6 +109,54 @@ run(async () => {
   });
 
   console.log('Privacy');
+  await step('the blur can be auto, always off or always on, and the button at the top still works', async () => {
+    const blurred = async () => (await inPage("getComputedStyle(document.querySelector('#msg-1 span')).filter")) !== 'none';
+    const set = async (value, note) => {
+      await settings('privacy');
+      await choose('blur', value);
+      await until(value, () => saved().blur === value);
+      await until('note', async () => note.test(await inShell("document.getElementById('blur-note').textContent")));
+      await shot(`47-blur-${value}`);
+      await press('close-settings');
+      await show('whatsapp');
+    };
+    const button = async (next) => {
+      await until('button', () => inShell(`document.getElementById('blur').dataset.next === '${next}'`));
+      await press('blur');
+    };
+    const relock = async () => { whats.quickLock(); whats.win.restore(); await unlock(); await show('whatsapp'); };
+
+    setScreens(true);
+    await set('off', /Stays off/);
+    await until('clear with two screens', async () => !(await blurred()));
+    assert.equal(whats.privacyState(whatsapp).private, false, 'notifications show names');
+    setScreens(true, 3);
+    await sleep(1200);
+    assert.equal(await blurred(), false, 'a third screen changes nothing');
+    await relock();
+    assert.equal(await blurred(), false, 'nor does locking');
+    await button('on');
+    await until('turned on', blurred);
+    await button('off');
+    await until('turned off', async () => !(await blurred()));
+
+    setScreens(false);
+    await set('on', /also with one screen/);
+    await until('blurred with one screen', blurred);
+    assert.equal(await inShell("document.getElementById('status').textContent"), 'Blur on');
+    assert.deepEqual(await inShell("[document.getElementById('status').hidden, document.body.classList.contains('blurred')]"), [false, true]);
+    await button('off');
+    await until('turned off', async () => !(await blurred()));
+    await sleep(1200);
+    assert.equal(await blurred(), false, 'stays off');
+    setScreens(true);
+    await until('a new screen', blurred);
+
+    await set('auto', /second screen/);
+    await until('blurred with two', blurred);
+    setScreens(false);
+    await until('clear with one', async () => !(await blurred()));
+  });
   await step('the blur strength changes every chat page and Home', async () => {
     const strengths = {};
     setScreens(true);
@@ -224,7 +272,7 @@ run(async () => {
   console.log('Safety');
   await step('nothing but the real settings and values is accepted', async () => {
     const before = JSON.stringify(whats.store.data);
-    for (const [name, value] of [['theme', 'pink'], ['awayMinutes', 1], ['awayMinutes', '5'], ['strength', 0], ['hide', 'yes'], ['constructor', true], ['startWithWindows', 1], ['accounts', []]]) {
+    for (const [name, value] of [['theme', 'pink'], ['awayMinutes', 1], ['awayMinutes', '5'], ['strength', 0], ['blur', true], ['blur', 'never'], ['hide', 'yes'], ['constructor', true], ['startWithWindows', 1], ['accounts', []]]) {
       assert.deepEqual(await inShell(`window.lockApp.set(${JSON.stringify(name)}, ${JSON.stringify(value)})`), { error: 'Unknown setting.' }, name);
     }
     assert.equal(JSON.stringify(whats.store.data), before);

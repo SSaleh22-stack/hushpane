@@ -1,5 +1,9 @@
 # What is new
 
+## 1.7.0
+
+- Choose when the blur is on: auto, always off or always on (Settings, Privacy)
+
 ## 1.6.0
 
 - Light, dark and auto theme

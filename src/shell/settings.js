@@ -69,6 +69,12 @@ function renderUpdates({ project, version, status, error, progress, checkedAt, r
   $('daily').hidden = !project;
 }
 
+const BLUR_NOTES = {
+  auto: 'On while a second screen is connected.',
+  off: 'Stays off, also when you connect a screen. The button at the top can still turn it on.',
+  on: 'On from the start, also with one screen. If you turn it off at the top, it comes back when you open the app again or connect another screen.',
+};
+
 function renderSettings({ phase, settings, helloAvailable, quickLockTaken, update }) {
   if (phase !== 'settings') return;
   renderAccounts();
@@ -78,6 +84,7 @@ function renderSettings({ phase, settings, helloAvailable, quickLockTaken, updat
     if (!saving) option.checked = option.type === 'radio' ? option.value === String(value) : value;
     option.disabled = saving || (option.dataset.setting === 'hello' && !helloAvailable && !settings.hello);
   }
+  put($('blur-note'), BLUR_NOTES[settings.blur]);
   put($('quick-note'), quickLockTaken
     ? 'Not working now: another program uses these keys.'
     : 'Locks and minimizes the app from any program.');
