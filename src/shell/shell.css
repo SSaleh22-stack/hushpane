@@ -14,6 +14,7 @@
   --hover: light-dark(#eef1f4, #28323c);
   --pale: light-dark(#e4eaef, #11161b);
   --accent: light-dark(#2a6fb0, #7db7ea);
+  --logo: light-dark(#11898f, #38b2b7);
   --error: light-dark(#a3261b, #ff9d92);
   --warn: light-dark(#fff7e6, #33291a);
   --warnedge: light-dark(#e0bd72, #8f7233);
@@ -57,7 +58,7 @@ p { margin: 0; color: var(--soft); }
   white-space: nowrap;
 }
 .bar img, .bar svg { flex-shrink: 0; }
-.logo, .mark { color: var(--accent); }
+.logo, .mark { color: var(--logo); }
 .name { font-weight: 600; }
 .chip {
   flex-shrink: 0;

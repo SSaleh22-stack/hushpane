@@ -1,7 +1,8 @@
 # What is new
 
-## 1.8.0
+## 1.8.1
 
+- A new logo: a chat that breaks up into dots
 - Mark as read: one button on Home for all accounts, and one for each account. It marks the real chats in WhatsApp and Telegram, also on your phone
 - It asks first, shows how far it is, can be stopped, and names every chat that is still unread
 - Send files from a folder: right-click them, choose "Send to", then Hushpane, and pick a chat. The files wait there until you press send yourself
