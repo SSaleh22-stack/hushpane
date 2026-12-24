@@ -13,10 +13,12 @@ class Inbox {
 
   get messages() { return this.#messages; }
 
-  add(account, from, text, at = Date.now()) {
-    const message = { id: String(this.#count += 1), account, from: clean(from), text: clean(text), at };
+  // email: its id, for a message that is an email.
+  add(account, from, text, at = Date.now(), email = undefined) {
+    const message = { id: String(this.#count += 1), account, from: clean(from), text: clean(text), at, email };
     if (!message.from && !message.text) return;
-    this.#messages = [message, ...this.#messages].slice(0, MOST);
+    // An email is found up to a minute after it came in.
+    this.#messages = [message, ...this.#messages].sort((a, b) => b.at - a.at).slice(0, MOST);
   }
 
   lastAt(account) { return this.#messages.find((message) => message.account === account)?.at ?? 0; }

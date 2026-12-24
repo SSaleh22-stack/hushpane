@@ -1,22 +1,24 @@
 'use strict';
-// The list of accounts: up to two in each chat app. Each has a fixed id, which also
-// names the place on this PC where its sign-in is kept.
+// The list of accounts: up to two in each chat app, and up to five Gmail accounts. Each has
+// a fixed id, which also names the place on this PC where its sign-in is kept.
 
-const APPS = { whatsapp: 'WhatsApp', telegram: 'Telegram' };
-const MOST = 2; // in each app
+const APPS = { whatsapp: 'WhatsApp', telegram: 'Telegram', gmail: 'Gmail' };
+const CHATS = ['whatsapp', 'telegram']; // the others have no web page of their own in the app
+const MOST = { whatsapp: 2, telegram: 2, gmail: 5 };
 const MAX_NAME = 20;
 
-const idsOf = (app) => Array.from({ length: MOST }, (_, i) => (i ? `${app}-${i + 1}` : app));
+const idsOf = (app) => Array.from({ length: MOST[app] }, (_, i) => (i ? `${app}-${i + 1}` : app));
 const ALL_IDS = Object.keys(APPS).flatMap(idsOf);
 const appOf = (id) => id.split('-')[0];
+const isChat = (id) => CHATS.includes(appOf(id));
 
 function cleanName(name) {
   return typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME).trim() : '';
 }
 
-const defaults = () => Object.entries(APPS).map(([id, name]) => ({ id, name }));
+const defaults = () => CHATS.map((id) => ({ id, name: APPS[id] }));
 
-// A missing or damaged list falls back to one account in each app.
+// A list without a chat account, also a missing or damaged one, gets one in each chat app.
 function readAccounts(saved) {
   const found = new Map();
   for (const item of Array.isArray(saved) ? saved : []) {
@@ -25,7 +27,7 @@ function readAccounts(saved) {
     found.set(item.id, { id: item.id, name: cleanName(item.name) || APPS[appOf(item.id)], ...(item.quiet === true && { quiet: true }) });
   }
   const accounts = ALL_IDS.filter((id) => found.has(id)).map((id) => found.get(id));
-  return accounts.length ? accounts : defaults();
+  return accounts.some(({ id }) => isChat(id)) ? accounts : [...defaults(), ...accounts];
 }
 
 // Returns the new list and the new account's id, or nothing if the app has no room.
@@ -46,4 +48,6 @@ const fullName = ({ id, name }) => (name === APPS[appOf(id)] ? name : `${name} (
 
 const hasTwin = (accounts, id) => accounts.some((account) => account.id !== id && appOf(account.id) === appOf(id));
 
-module.exports = { ALL_IDS, APPS, MOST, addAccount, appOf, changeAccount, cleanName, fullName, hasTwin, readAccounts };
+module.exports = {
+  ALL_IDS, APPS, addAccount, appOf, changeAccount, cleanName, fullName, hasTwin, isChat, readAccounts,
+};

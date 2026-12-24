@@ -80,6 +80,41 @@
       <div class="messages" id="messages"></div>
     </div>
 
+    <div id="mail" tabindex="-1" hidden>
+      <div class="head">
+        <h1>Inbox</h1>
+        <span class="segment" id="mail-filter" role="radiogroup" aria-label="Account"></span>
+        <span id="mail-count" role="status"></span>
+        <button type="button" class="outline" id="mark-mail-open">Mark all as read</button>
+      </div>
+      <div class="notes" id="mail-notes"></div>
+      <p class="error" id="mail-error" role="alert"></p>
+      <div class="mails">
+        <section class="list" aria-label="Emails">
+          <div id="emails"></div>
+          <button type="button" class="outline" id="older">Show older emails</button>
+          <p id="emails-note"></p>
+        </section>
+        <article>
+          <p id="email-none">Choose an email to read it here.</p>
+          <div id="email-open" hidden>
+            <h2><span class="private" id="email-subject" dir="auto"></span></h2>
+            <div class="sender">
+              <p><span class="private"><b id="email-from" dir="auto"></b> <span id="email-address" dir="ltr"></span></span> <span id="email-when"></span></p>
+              <span class="buttons">
+                <button type="button" class="outline" id="email-unread"></button>
+                <button type="button" id="email-gmail">Open in Gmail</button>
+              </span>
+            </div>
+            <div class="bare" id="email-pictures"><p>Pictures are hidden, so the sender cannot see that you opened this.</p><button type="button" class="outline" id="email-show">Show pictures</button></div>
+            <p class="fine private" id="email-files" dir="auto"></p>
+            <p id="email-problem" role="status"></p>
+            <div id="email-body"></div>
+          </div>
+        </article>
+      </div>
+    </div>
+
     <div id="settings" hidden>
       <div class="menu">
         <h1>Settings</h1>
@@ -122,7 +157,7 @@
           <h2>Accounts</h2>
           <div class="names" id="names"></div>
           <button type="button" class="outline" id="open-add">Add account</button>
-          <p class="note">Up to two accounts in each app. The names are only for you.</p>
+          <p class="note" id="accounts-note"></p>
         </section>
 
         <section id="privacy" hidden>
@@ -140,7 +175,7 @@
             <span class="segment" role="radiogroup" aria-label="Lock when I am away"><label><input type="radio" name="awayMinutes" value="0" data-setting="awayMinutes">Off</label><label><input type="radio" name="awayMinutes" value="5" data-setting="awayMinutes">5 min</label><label><input type="radio" name="awayMinutes" value="15" data-setting="awayMinutes">15 min</label><label><input type="radio" name="awayMinutes" value="30" data-setting="awayMinutes">30 min</label></span>
           </div>
           <label class="option">
-            <span><b>Hide from screen sharing</b><small>Zoom, Teams, recordings and screenshots do not show this window.</small></span>
+            <span><b>Hide from screenshots and screen sharing</b><small>Turn this off to take screenshots of Hushpane. Zoom, Teams and recordings can then show it too.</small></span>
             <input type="checkbox" data-setting="hide">
           </label>
           <label class="option">
@@ -187,7 +222,7 @@
           </div>
           <div id="daily">
           <label class="option">
-            <span><b>Check once a day</b><small>The app asks GitHub for the newest version. GitHub sees your internet address, like any website you open, and nothing about your chats.</small></span>
+            <span><b>Check once a day</b><small>The app asks GitHub for the newest version. GitHub sees your internet address, like any website you open, and nothing about your chats or emails.</small></span>
             <input type="checkbox" data-setting="dailyCheck">
           </label>
           </div>
@@ -195,7 +230,7 @@
 
         <section id="about" hidden>
           <div class="brand"><svg class="mark" width="64" height="64" viewBox="2.5 4.5 56 56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-dasharray="0 11" aria-hidden="true"><path d="M28 6H18A12 12 0 0 0 6 18v18a12 12 0 0 0 11 12v11l11-9.3z" fill="currentColor" stroke="none"/><path d="M34.5 10.5v33.1" stroke-width="8.4"/><path d="M44.5 10.5v33.1" stroke-width="6.4"/><path d="M53 10.5v33.1" stroke-width="4.2"/></svg><div><h2>Hushpane</h2><p id="version"></p></div></div>
-          <p class="plain">A lock and a blur for WhatsApp Web and Telegram Web. Hushpane is independent. WhatsApp, Meta and Telegram did not make it and do not support it.</p>
+          <p class="plain">A lock and a blur for WhatsApp Web, Telegram Web and Gmail. Hushpane is independent. WhatsApp, Meta, Telegram and Google did not make it and do not support it.</p>
           <div class="option" id="project-row">
             <span><b>Project page</b><small>All versions and the full code are on GitHub.</small></span>
             <button type="button" class="outline" id="open-project">Open in browser</button>
@@ -301,8 +336,8 @@
 
   <dialog id="reset" aria-labelledby="reset-title">
     <h2 id="reset-title">Reset the app and sign out of every account on this PC?</h2>
-    <p>Your chats stay on your phone. You will choose a new password and sign in again.</p>
-    <p>Also remove this PC on your phone, in the settings of both apps.</p>
+    <p>Your chats stay on your phone, and your emails stay in Gmail. You will choose a new password and sign in again.</p>
+    <p>Also remove this PC on your phone, in the settings of WhatsApp and Telegram.</p>
     <div class="row end">
       <button type="button" class="outline" id="reset-cancel" autofocus>Cancel</button>
       <button type="button" class="danger" id="reset-confirm">Reset the app</button>
@@ -343,21 +378,22 @@
       <div class="choices" role="radiogroup" aria-label="App">
         <label class="choice"><input type="radio" name="app" value="whatsapp" required><img data-app="whatsapp" src="mark-whatsapp.svg" width="22" height="22" alt=""><b>WhatsApp</b><small hidden>Two accounts already</small></label>
         <label class="choice"><input type="radio" name="app" value="telegram"><img data-app="telegram" src="mark-telegram.svg" width="22" height="22" alt=""><b>Telegram</b><small hidden>Two accounts already</small></label>
+        <label class="choice"><input type="radio" name="app" value="gmail"><img data-app="gmail" src="mark-gmail.svg" width="22" height="22" alt=""><b>Gmail</b><small hidden>Five accounts already</small></label>
       </div>
       <label>Name for this account <input type="text" name="title" maxlength="20" autocomplete="off" placeholder="For example, Work"></label>
-      <p>Next, scan the code with the phone that has this account. Your other accounts stay signed in.</p>
+      <p id="add-next"></p>
       <p class="error" role="alert"></p>
       <div class="row end">
         <button type="button" class="outline" id="add-cancel">Cancel</button>
-        <button type="submit">Add and sign in</button>
+        <button type="submit"></button>
       </div>
     </form>
   </dialog>
 
   <dialog id="remove" aria-labelledby="remove-title">
     <h2 id="remove-title">Remove <span id="remove-name"></span> from this PC?</h2>
-    <p>This signs out only this account. Its chats stay on your phone, and your other accounts stay signed in.</p>
-    <p>Also remove this PC on that phone, in the settings of <span id="remove-app"></span>.</p>
+    <p id="remove-text"></p>
+    <p id="remove-phone">Also remove this PC on that phone, in the settings of <span id="remove-app"></span>.</p>
     <p class="error" role="alert"></p>
     <div class="row end">
       <button type="button" class="outline" id="remove-cancel" autofocus>Cancel</button>
@@ -365,6 +401,33 @@
     </div>
   </dialog>
 
+  <dialog id="google" aria-labelledby="google-title">
+    <h2 id="google-title">Finish in your browser</h2>
+    <ol>
+      <li id="google-first"></li>
+      <li>Google says that it has not verified Hushpane. Choose Advanced, then the link that goes to Hushpane.</li>
+      <li>Allow Hushpane to read your email and mark it as read.</li>
+    </ol>
+    <p class="quiet">Type your password only on the page in your browser, at accounts.google.com. Hushpane never asks for it.</p>
+    <p role="status">Waiting for Google. This window closes by itself when you are done.</p>
+    <div class="row end">
+      <button type="button" class="outline" id="google-cancel">Cancel</button>
+      <button type="button" id="google-again">Open the page again</button>
+    </div>
+  </dialog>
+
+  <dialog id="mark-mail" aria-labelledby="mark-mail-title">
+    <h2 id="mark-mail-title">Mark all emails as read?</h2>
+    <p id="mark-mail-text"></p>
+    <div class="row end">
+      <button type="button" class="outline" id="mark-mail-cancel" autofocus>Cancel</button>
+      <button type="button" id="mark-mail-start">Mark as read</button>
+    </div>
+  </dialog>
+
+  <template id="mail-account"><label><input type="radio" name="mail-account"><span></span></label></template>
+  <template id="mail-note"><div><p><b></b> <span></span></p><button type="button" class="outline"></button></div></template>
+  <template id="email-row"><button type="button"><span class="state"></span><span class="who"><b class="private" dir="auto"></b><time></time></span><span class="about"><span class="subject private" dir="auto"></span><small></small></span></button></template>
   <template id="tab"><button type="button"><img width="18" height="18" alt=""><span class="label"></span><span class="count" hidden></span></button></template>
   <template id="card"><div><button type="button" class="open"><span class="who"><img width="22" height="22" alt=""><b></b><small></small></span><strong></strong><small class="when"></small></button><button type="button" class="outline read" hidden>Mark as read</button></div></template>
   <template id="read-account"><label><input type="checkbox"><img width="22" height="22" alt=""><span><b></b> <small></small></span><small class="far"></small></label></template>
@@ -383,6 +446,7 @@
   <script src="send.js"></script>
   <script src="share.js"></script>
   <script src="read.js"></script>
+  <script src="mail.js"></script>
   <script src="start.js"></script>
 </body>
 </html>

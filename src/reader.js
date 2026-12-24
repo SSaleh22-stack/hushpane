@@ -25,7 +25,8 @@ class Reader {
   // 'hidden' (the page counts them, but its list does not show them) or 'long' (the list
   // was too long to see all of it).
   // accounts, each: { id, page }. A page has listUnread(), markRead(chat), stopReading() and
-  // unreadNow(), the page's own number of unread chats, or null, and wake().
+  // unreadNow(), the page's own number of unread chats, or null, and wake(). Mail is one
+  // place for all its emails: it has markAll(told) in place of the first two.
   // everything: these are all accounts that have something unread.
   start({ accounts, everything }) {
     if (this.running) return 'The app is still marking chats as read.';
@@ -63,6 +64,7 @@ class Reader {
 
   // What counts at the end is what the page itself still shows as unread.
   async #readAccount(job, step) {
+    if (step.page.markAll) return this.#readEmails(step);
     let left = await this.#list(job, step);
     for (let pass = 0; pass < PASSES && left.length && !job.stopped; pass += 1) {
       const missed = new Map(); // how many chats with this name did not work
@@ -85,6 +87,13 @@ class Reader {
       if (waited >= COUNT_TIME) { step.more = 'hidden'; break; }
       await this.#rest(250);
     }
+  }
+
+  async #readEmails(step) {
+    const tell = ({ marked, total }) => { Object.assign(step, { marked, total }); this.#changed(); };
+    const result = await step.page.markAll(tell);
+    tell(result);
+    if (result.failed) throw new Error('Not everything is marked');
   }
 
   async #list(job, step) {

@@ -19,17 +19,23 @@ function showPage(id) {
   $('page').scrollTop = 0;
 }
 
+const PER_APP = { whatsapp: 2, telegram: 2, gmail: 5 };
+const isFull = (kind) => (kind === 'gmail' && !canMail) || [...accounts, ...gmails].filter((account) => account.app === kind).length >= PER_APP[kind];
+
 function renderAccounts() {
-  fill($('names'), 'account', accounts, (row, account) => {
+  const all = [...accounts, ...gmails];
+  fill($('names'), 'account', all, (row, account) => {
     const name = row.querySelector('input');
     setLogo(row.querySelector('img'), account.app);
     name.setAttribute('aria-label', `Name of this ${account.appName} account`);
+    name.title = account.email ?? '';
     if (document.activeElement !== name) name.value = account.name;
-    row.querySelector('button').hidden = accounts.length < 2;
+    row.querySelector('button').hidden = !isMail(account) && accounts.length < 2; // one chat account stays
     row.querySelector('button').setAttribute('aria-label', `Remove ${account.full}`);
   });
-  $('open-add').hidden = accounts.length > 3;
-  fill($('loud'), 'loud-account', accounts, (row, account) => {
+  $('open-add').hidden = Object.keys(PER_APP).every(isFull);
+  put($('accounts-note'), canMail ? 'Up to two WhatsApp, two Telegram and five Gmail accounts. The names are only for you.' : 'Up to two accounts in each app. The names are only for you.');
+  fill($('loud'), 'loud-account', all, (row, account) => {
     setLogo(row.querySelector('img'), account.app);
     put(row.querySelector('b'), account.name);
     put(row.querySelector('small'), account.name === account.appName ? '' : account.appName);
@@ -76,7 +82,10 @@ const BLUR_NOTES = {
 };
 
 function renderSettings({ phase, settings, helloAvailable, quickLockTaken, update }) {
-  if (phase !== 'settings') return;
+  if (phase !== 'settings') {
+    for (const id of ['names', 'loud']) $(id).replaceChildren(); // so no names stay behind
+    return;
+  }
   renderAccounts();
   renderUpdates(update);
   for (const option of options) {
@@ -123,7 +132,7 @@ for (const option of options) {
   });
 }
 
-const accountOf = (element) => accounts.find(({ id }) => id === element.closest('[data-item]')?.dataset.item);
+const accountOf = (element) => [...accounts, ...gmails].find(({ id }) => id === element.closest('[data-item]')?.dataset.item);
 $('loud').addEventListener('change', (event) => {
   const account = accountOf(event.target);
   if (account) app.quietAccount(account.id, !event.target.checked);
@@ -140,6 +149,9 @@ $('names').addEventListener('click', (event) => {
   leaving = accountOf(event.target);
   put($('remove-name'), leaving.full);
   put($('remove-app'), leaving.appName);
+  put($('remove-text'), isMail(leaving) ? 'This signs out only this account and ends Hushpane’s access to it at Google. Your emails stay in Gmail.'
+    : 'This signs out only this account. Its chats stay on your phone, and your other accounts stay signed in.');
+  $('remove-phone').hidden = isMail(leaving);
   $('remove').querySelector('.error').textContent = '';
   $('remove').showModal();
 });
@@ -150,6 +162,7 @@ $('remove-confirm').addEventListener('click', async () => {
     const result = await app.removeAccount(leaving.id);
     if (result.error) $('remove').querySelector('.error').textContent = result.error;
     else $('remove').close();
+    pageError.textContent = result.note ?? '';
   } catch {
     $('remove').querySelector('.error').textContent = 'Something went wrong. Please try again.';
   } finally {
@@ -158,25 +171,36 @@ $('remove-confirm').addEventListener('click', async () => {
 });
 
 const addForm = $('add').querySelector('form');
+function drawAdd() {
+  const mail = addForm.elements.app.value === 'gmail';
+  put($('add-next'), mail ? 'Next, your browser opens Google’s sign-in page. All your Gmail accounts share the Mail button at the top.'
+    : 'Next, scan the code with the phone that has this account. Your other accounts stay signed in.');
+  put(addForm.querySelector('[type="submit"]'), mail ? 'Open Google in browser' : 'Add and sign in');
+}
 $('open-add').addEventListener('click', () => {
   addForm.reset();
   addForm.querySelector('.error').textContent = '';
   const choices = [...addForm.elements.app];
   for (const choice of choices) {
-    choice.disabled = accounts.filter((account) => account.app === choice.value).length > 1;
+    choice.disabled = isFull(choice.value);
     choice.closest('label').querySelector('small').hidden = !choice.disabled;
+    choice.closest('label').hidden = choice.value === 'gmail' && !canMail;
   }
   choices.find((choice) => !choice.disabled).checked = true;
+  drawAdd();
   $('add').showModal();
   addForm.elements.title.focus();
 });
+for (const choice of addForm.elements.app) choice.addEventListener('change', drawAdd);
 $('add-cancel').addEventListener('click', () => $('add').close());
 addForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = addForm.querySelector('[type="submit"]');
+  const { app: kind, title } = addForm.elements;
   button.disabled = true;
+  addForm.querySelector('.error').textContent = '';
   try {
-    const result = await app.addAccount(addForm.elements.app.value, addForm.elements.title.value);
+    const result = await (kind.value === 'gmail' ? app.connectMail(title.value, null) : app.addAccount(kind.value, title.value));
     if (result.error) addForm.querySelector('.error').textContent = result.error;
   } catch {
     addForm.querySelector('.error').textContent = 'Something went wrong. Please try again.';

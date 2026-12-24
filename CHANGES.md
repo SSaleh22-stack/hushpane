@@ -1,5 +1,14 @@
 # What is new
 
+## 1.9.0
+
+- Gmail: the emails of up to five Gmail accounts in one list, newest first, behind the new Mail button. Add an account in Settings, Accounts
+- You sign in on Google's page in your own browser. The key for each account is encrypted by Windows, and removing the account ends the access at Google
+- The blur, the lock and hidden notifications also cover your emails. Pictures stay hidden until you ask for them, so senders cannot see that you opened an email
+- Mark as read also works for emails: all of them, one account, or only one email
+- Settings, Privacy now says how to allow screenshots of Hushpane
+- The new logo is also in the Start menu, on the taskbar and in the list of installed apps in Windows
+
 ## 1.8.1
 
 - A new logo: a chat that breaks up into dots

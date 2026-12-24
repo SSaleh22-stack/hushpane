@@ -3,6 +3,7 @@
 
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { FILE, addGoogleApp } = require('./google-app');
 
 const root = path.join(__dirname, '..');
 // Another folder can be given, to build while the app in release/ is open.
@@ -12,6 +13,7 @@ async function build() {
   execFileSync(process.execPath, [path.join(__dirname, 'build-helper.js')], { stdio: 'inherit' });
 
   const { packager } = await import('@electron/packager');
+  let gmail = false;
   const [folder] = await packager({
     dir: root,
     out,
@@ -24,6 +26,7 @@ async function build() {
     extraResource: ['ScreenWatch.exe', 'Hello.exe'].map((file) => path.join(root, 'build', file)),
     // Only the app's own code goes in. It needs no other packages to run.
     ignore: (file) => file !== '' && file !== '/package.json' && file !== '/src' && !file.startsWith('/src/'),
+    afterCopy: [async ({ buildPath }) => { gmail = addGoogleApp(buildPath); }],
     win32metadata: { CompanyName: 'Hushpane', FileDescription: 'Hushpane', ProductName: 'Hushpane' },
   });
 
@@ -41,6 +44,7 @@ async function build() {
   });
 
   console.log(`Ready: ${path.join(folder, 'Hushpane.exe')}`);
+  console.log(gmail ? 'It can connect to Gmail.' : `It cannot connect to Gmail, because there is no ${FILE}.`);
 }
 
 build().catch((error) => { console.error(error); process.exit(1); });

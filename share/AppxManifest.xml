@@ -6,7 +6,7 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
-  <Identity Name="Hushpane.Share" Publisher="CN=Hushpane Share" Version="1.0.0.0" ProcessorArchitecture="neutral" />
+  <Identity Name="Hushpane.Share" Publisher="CN=Hushpane Share" Version="1.0.1.0" ProcessorArchitecture="neutral" />
   <Properties>
     <DisplayName>Hushpane</DisplayName>
     <PublisherDisplayName>Hushpane</PublisherDisplayName>

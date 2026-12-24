@@ -1,16 +1,19 @@
 'use strict';
 // The bar, the lock screens and Home. Settings are in settings.js, sending to several chats
-// is in send.js, files from Windows are in share.js, marking chats as read is in read.js, and
-// start.js begins when all of them are there.
+// is in send.js, files from Windows are in share.js, marking chats as read is in read.js,
+// emails are in mail.js, and start.js begins when all of them are there.
 
 const app = window.lockApp;
 const $ = (id) => document.getElementById(id);
-const PANELS = ['setup', 'locked', 'home', 'send', 'share', 'settings', 'changing', 'failed'];
-const DIALOGS = ['reset', 'add', 'remove', 'confirm', 'read'];
+const PANELS = ['setup', 'locked', 'home', 'mail', 'send', 'share', 'settings', 'changing', 'failed'];
+const DIALOGS = ['reset', 'add', 'remove', 'confirm', 'read', 'mark-mail'];
 const lockedForm = $('locked').querySelector('form');
 let shown = null;
 let waiting = false;
-let accounts = [];
+let accounts = []; // in the chat apps
+let gmails = []; // the Gmail accounts
+let places = []; // what has a button in the bar and a card on Home: the chat accounts, and Mail
+let canMail = false; // this copy of the app can connect to Gmail
 let icons = {}; // of the sites themselves; until they are there, a simple mark
 
 const waitText = (seconds) => {
@@ -60,7 +63,10 @@ function useIcons(next) {
 }
 // null: there are new messages, but the page does not count them.
 const hasUnread = (account) => account.state === 'ready' && account.unread !== 0;
+const isMail = ({ app: kind }) => kind === 'gmail';
 const chatsText = (count) => `${count} unread chat${count === 1 ? '' : 's'}`;
+const emailsText = (count) => `${count} unread email${count === 1 ? '' : 's'}`;
+const unreadText = (place) => (isMail(place) ? emailsText : chatsText)(place.unread);
 
 function timeText(at) {
   const date = new Date(at);
@@ -70,11 +76,11 @@ function timeText(at) {
 }
 
 function renderTabs(current) {
-  fill($('tabs'), 'tab', accounts, (tab, account) => {
+  fill($('tabs'), 'tab', places, (tab, account) => {
     const shown = account.unread > 0 && account.id !== current;
     tab.dataset.id = account.id;
     tab.title = account.full;
-    tab.setAttribute('aria-label', account.full + (shown ? `, ${chatsText(account.unread)}` : ''));
+    tab.setAttribute('aria-label', account.full + (shown ? `, ${unreadText(account)}` : ''));
     setLogo(tab.querySelector('img'), account.app);
     put(tab.querySelector('.label'), account.name);
     tab.querySelector('.count').hidden = !shown;
@@ -95,17 +101,21 @@ function summaryText() {
   if (!ready.length) return 'Your accounts';
   if (ready.some((account) => account.unread === null)) return 'You have new messages';
   const total = ready.reduce((sum, account) => sum + account.unread, 0);
+  const emails = places.find(isMail)?.unread ?? 0;
+  if (emails) return total ? `${chatsText(total)} and ${emailsText(emails)}` : emailsText(emails);
   if (!total) return 'No unread messages';
   return total === 1 ? '1 chat with unread messages' : `${total} chats with unread messages`;
 }
 
 function renderHome({ messages }) {
   put($('summary'), summaryText());
-  fill($('cards'), 'card', accounts, (card, account) => {
+  fill($('cards'), 'card', places, (card, account) => {
     const { state, unread, lastAt } = account;
+    const email = isMail(account);
+    const left = gmails.filter((one) => one.state === 'signin').map(({ name }) => name);
     const [text, note] = CARDS[state] ?? [
-      unread === null ? 'New messages' : unread ? chatsText(unread) : 'Nothing new',
-      lastAt ? `Last message ${timeText(lastAt)}` : 'No messages since opening',
+      unread === null ? 'New messages' : unread ? unreadText(account) : 'Nothing new',
+      email && left.length ? `Sign in again: ${left.join(', ')}` : lastAt ? `Last ${email ? 'email' : 'message'} ${timeText(lastAt)}` : email ? 'No emails' : 'No messages since opening',
     ];
     const open = card.querySelector('.open');
     const read = card.querySelector('.read');
@@ -116,16 +126,18 @@ function renderHome({ messages }) {
     read.setAttribute('aria-label', `Mark as read, ${account.full}`);
     setLogo(card.querySelector('img'), account.app);
     put(card.querySelector('b'), account.name);
-    put(card.querySelector('.who small'), account.name === account.appName ? '' : account.appName);
+    put(card.querySelector('.who small'), email ? `${gmails.length} Gmail` : account.name === account.appName ? '' : account.appName);
     put(card.querySelector('strong'), text);
     put(card.querySelector('.when'), note);
   });
-  $('read-all').disabled = !accounts.some(hasUnread);
+  $('read-all').disabled = !places.some(hasUnread);
   $('no-messages').hidden = messages.length > 0;
   $('messages').hidden = !messages.length;
-  fill($('messages'), 'message', messages, (row, message) => {
-    const account = accounts.find(({ id }) => id === message.account);
+  const everyone = new Map([...accounts, ...gmails].map((account) => [account.id, account]));
+  fill($('messages'), 'message', messages.filter((message) => everyone.has(message.account)), (row, message) => {
+    const account = everyone.get(message.account);
     row.dataset.id = message.account;
+    row.dataset.email = message.email ?? '';
     setLogo(row.querySelector('img'), account.app);
     put(row.querySelector('.account'), account.name);
     put(row.querySelector('b'), message.from);
@@ -151,9 +163,12 @@ function fitBar() {
 }
 
 function render(state) {
-  const front = ['home', 'send', 'share'].includes(state.current) ? state.current : state.loadFailed ? 'failed' : null;
+  const front = ['home', 'mail', 'send', 'share'].includes(state.current) ? state.current : state.loadFailed ? 'failed' : null;
   const panel = state.phase === 'open' ? front : state.phase;
+  canMail = state.canMail;
   accounts = state.accounts;
+  gmails = state.mail?.accounts ?? [];
+  places = [...accounts, state.mail].filter(Boolean);
   for (const id of PANELS) $(id).hidden = id !== panel;
 
   // The bar with the accounts. The two sending screens have one way out: their own buttons.
@@ -174,6 +189,7 @@ function render(state) {
   $('update-ready').hidden = !(state.update?.ready && !state.update.later);
   $('hello-unlock').hidden = !(state.settings.hello && state.helloAvailable);
   renderSettings(state);
+  renderMail(state, panel === 'mail');
   renderSend(state, panel === 'send' && shown !== 'send');
   renderShare(state, panel === 'share' && shown !== 'share');
   $('file-waiting').hidden = !state.fileWaiting;
@@ -188,13 +204,14 @@ function render(state) {
       form.reset();
       for (const field of form.elements) field.disabled = false;
     }
-    if (panel === 'home') $('home').focus();
+    if (panel === 'home' || panel === 'mail') $(panel).focus();
     else if (panel === 'settings') $('pages').querySelector('[aria-current="page"]').focus();
     else if (panel === 'send') focusSend();
     else if (panel === 'share') oneChat.search.focus();
     else if (panel) $(panel).querySelector('input:enabled, button').focus();
   }
   renderRead(state);
+  renderConnecting(state);
   if (panel === 'locked' || panel === 'changing') showWait($(panel).querySelector('form'), state.waitSeconds);
 }
 
@@ -235,7 +252,8 @@ onSubmit($('changing').querySelector('form'), ({ current, next }) => app.change(
 for (const id of ['tabs', 'cards', 'messages']) {
   $(id).addEventListener('click', (event) => {
     const button = event.target.closest('[data-id]');
-    if (button) app.show(button.dataset.id);
+    if (button?.dataset.email) app.showEmail(button.dataset.id, button.dataset.email);
+    else if (button) app.show(button.dataset.id);
   });
 }
 window.addEventListener('resize', fitBar);

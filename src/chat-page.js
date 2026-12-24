@@ -13,7 +13,7 @@ const ALLOWED_PERMISSIONS = new Set([
 function openOutside(url) {
   let protocol = '';
   try { ({ protocol } = new URL(url)); } catch { return; }
-  if (['https:', 'http:', 'mailto:'].includes(protocol)) shell.openExternal(url);
+  if (['https:', 'http:', 'mailto:'].includes(protocol)) shell.openExternal(url).catch(() => {}); // no program for it
 }
 
 // How long a page may take to start before Home stops calling it "loading".
@@ -302,4 +302,4 @@ async function clearSignIn(partition) {
   await own.clearCache();
 }
 
-module.exports = { ChatPage, clearSignIn };
+module.exports = { ChatPage, clearSignIn, openOutside };

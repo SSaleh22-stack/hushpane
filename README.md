@@ -1,17 +1,18 @@
 # Hushpane
 
-A lock and a privacy blur for WhatsApp Web and Telegram Web, in one Windows app.
+A lock and a privacy blur for WhatsApp Web, Telegram Web and Gmail, in one Windows app.
 
-Hushpane is independent. WhatsApp, Meta and Telegram did not make it and do not support it.
+Hushpane is independent. WhatsApp, Meta, Telegram and Google did not make it and do not support it.
 
 ## What it does
 
 - **Lock.** Asks for your password when it opens, when Windows locks or sleeps, with Ctrl + Alt + L, and after a time without mouse and keyboard if you want that. Windows Hello can be used too.
 - **Offline when minimized.** The chat pages are told that nobody is looking, so you do not appear online. Notifications keep arriving.
 - **Blur.** Names, messages and pictures are blurred while a second screen is connected. In Settings you can also keep it always off or always on, and a button turns it on or off at any time. Point at a chat or message to read only that one.
-- **Home.** Unread chats and the latest messages of all accounts on one page. Up to two accounts in each app.
+- **Home.** Unread chats, unread emails and the latest messages of all accounts on one page. Up to two WhatsApp, two Telegram and five Gmail accounts.
+- **Gmail in one inbox.** The emails of all your Gmail accounts in one list, newest first, or only those of one account. Read them, mark them as read or unread, or open them in Gmail to answer. The blur and the lock cover them too.
 - **Send to several chats.** Up to 20 chats, one after the other, with a pause of 5 to 60 seconds.
-- **Mark as read.** Marks the unread chats of all accounts, or of only one, as read in WhatsApp and Telegram themselves. Muted chats too, archived chats not. It asks first and can be stopped.
+- **Mark as read.** Marks the unread chats of all accounts, or of only one, as read in WhatsApp and Telegram themselves, and the unread emails in Gmail. Muted chats too, archived chats not. It asks first and can be stopped.
 - **Files from a folder.** Right-click up to 30 files, choose "Send to" and then Hushpane, and pick a chat. In Windows 11, "Send to" is behind "Show more options". The files wait in the chat until you press send yourself. Settings can take Hushpane out of that menu.
 - **Themes and settings.** Light, dark or the same as Windows.
 
@@ -29,8 +30,17 @@ New versions are found inside the app. Each one is signed, and the app refuses f
 - "Mark as read" uses the command of the page itself, one chat after the other. People see that you read their messages, and that cannot be taken back. In WhatsApp you may appear online for about a minute.
 - The password keeps other people out of the app on your PC. It does not encrypt the sign-ins on the disk, so also use a Windows password.
 - "Offline" and "blur" depend on the web pages of WhatsApp and Telegram. If those pages change, an update of Hushpane may be needed.
-- There are no servers, accounts, ads or statistics. The app opens the two official web pages, and asks GitHub for new versions, which you can turn off.
+- There are no servers, accounts, ads or statistics. The app opens the two official web pages, asks Google for your emails if you add a Gmail account, and asks GitHub for new versions, which you can turn off.
 - To remove it: first choose "Reset the app" in Settings, About. That signs out and removes your password. Then uninstall Hushpane in Windows Settings.
+
+## Gmail
+
+- You sign in on Google's own page in your normal browser. Hushpane never sees your Google password.
+- Google shows a warning that it has not verified Hushpane, because that check costs money every year. Hushpane then asks for the permission to read your email and to change it, which Google needs for "mark as read". Hushpane never writes, sends or deletes an email.
+- Google gives Hushpane a key for each account. Windows encrypts it for your Windows user. When you remove the account in Settings, Hushpane deletes the key and ends the access at Google. That also signs out Hushpane on your other PCs with the same Gmail account.
+- Emails are only kept in memory and never saved on the PC. Once a minute, Hushpane asks Google whether anything is new.
+- An email can run no code. Pictures from the internet stay hidden until you ask for them, because they tell the sender that you opened the email. Links open in your normal browser.
+- To save an attached file or to answer, open the email in Gmail.
 
 ## In the Windows "Share" window
 
@@ -55,3 +65,5 @@ npm run installer
 ```
 
 `npm run release` signs an update. It needs the maker's secret key, which is not in this project. For a version of your own, make your own key with `node scripts/signing-key.js` after deleting `src/update-key.js`, and write your project's name in `src/project.js`.
+
+Gmail needs an app ID from Google, which is not in this project either: Google does not allow that. Without one, everything else works. For your own, make a project in the Google Cloud console, turn on the Gmail API, create an app ID (OAuth client) for a desktop app, and give the path of the file you get in `HUSHPANE_GOOGLE` when you run `npm run build`.

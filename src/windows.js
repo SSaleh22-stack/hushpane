@@ -30,13 +30,17 @@ function removeShortcut(folder, name, appId) {
   } catch { /* already gone */ }
 }
 
+// Windows remembers the icon of a file it has shown before, also after the file changed. The
+// starter always has the same name, so the icon comes from this version's own file instead.
 function addShortcut(folder, { name, appId, description }) {
   const link = path.join(folder, `${name}.lnk`);
   const target = starter();
+  const icon = process.execPath;
   try {
-    if (shell.readShortcutLink(link).target.toLowerCase() === target.toLowerCase()) return;
+    const now = shell.readShortcutLink(link);
+    if (now.target.toLowerCase() === target.toLowerCase() && now.icon?.toLowerCase() === icon.toLowerCase()) return;
   } catch { /* not created yet */ }
-  shell.writeShortcutLink(link, { target, appUserModelId: appId, description });
+  shell.writeShortcutLink(link, { target, icon, iconIndex: 0, appUserModelId: appId, description });
 }
 
 // Windows only shows notifications for apps that have a Start menu shortcut.
@@ -44,6 +48,17 @@ function ensureShortcut(entry) {
   if (!app.isPackaged) return;
   for (const old of entry.oldNames) removeShortcut(PROGRAMS, old, entry.appId);
   addShortcut(PROGRAMS, entry);
+}
+
+// The installer sets the icon in Windows' list of installed apps only once, and before 1.9.0
+// that was the one of Electron.
+function ensureListIcon(icon, folder = isInstalled() && above) {
+  if (!folder) return;
+  const file = path.join(folder, 'app.ico');
+  try {
+    const own = fs.readFileSync(icon);
+    if (!fs.readFileSync(file).equals(own)) fs.writeFileSync(file, own);
+  } catch { /* it is only a picture */ }
 }
 
 // "Send to" is a folder with shortcuts. Windows starts the chosen one with the paths of the
@@ -96,5 +111,5 @@ function createTray({ icon, name, open, quit }) {
 }
 
 module.exports = {
-  applyUpdate, createTray, ensureShortcut, isInstallerCall, showInSendTo, startWithWindows, startsWithWindows,
+  applyUpdate, createTray, ensureListIcon, ensureShortcut, isInstallerCall, showInSendTo, startWithWindows, startsWithWindows,
 };

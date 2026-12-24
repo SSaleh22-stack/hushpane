@@ -5,23 +5,24 @@
 const ticked = new Map(); // account id: ticked or not, while the question is open
 const NAMES_AT_MOST = 6; // in the text about what is still unread
 
-const placeName = (account) => (account.name === account.appName ? account.name : `${account.name} (${account.appName})`);
+const appText = (place) => (isMail(place) ? `${gmails.length} Gmail account${gmails.length === 1 ? '' : 's'}` : place.name === place.appName ? '' : place.appName);
+const placeName = (account) => (isMail(account) || account.name === account.appName ? account.name : `${account.name} (${account.appName})`);
 const showOnly = (...ids) => {
   for (const id of ['read-about', 'read-warning', 'read-left', 'read-cancel', 'read-start', 'read-stop', 'read-done']) $(id).hidden = !ids.includes(id);
 };
 function drawReads(list, draw) {
   fill($('reads'), 'read-account', list, (row, item) => {
-    const account = accounts.find(({ id }) => id === item.id);
+    const account = places.find(({ id }) => id === item.id) ?? item;
     setLogo(row.querySelector('img'), account.app);
     put(row.querySelector('b'), account.name);
-    put(row.querySelector('span small'), account.name === account.appName ? '' : account.appName);
+    put(row.querySelector('span small'), appText(account));
     draw(row, item);
   });
 }
 
 function askRead(ids) {
   ticked.clear();
-  for (const { id } of accounts.filter(hasUnread)) ticked.set(id, ids.includes(id));
+  for (const { id } of places.filter(hasUnread)) ticked.set(id, ids.includes(id));
   if (!ticked.size) return;
   $('read').querySelector('.error').textContent = '';
   drawQuestion();
@@ -29,20 +30,23 @@ function askRead(ids) {
 }
 
 function drawQuestion() {
-  const list = accounts.filter(hasUnread);
+  const list = places.filter(hasUnread);
   // An account that got something unread while this is open is not chosen by itself.
   const chosen = list.filter(({ id }) => ticked.get(id));
-  const apps = [...new Set(list.map((account) => account.appName))];
-  showOnly('read-about', 'read-warning', 'read-cancel', 'read-start');
+  const apps = [...new Set(list.map((place) => (isMail(place) ? 'Gmail' : place.appName)))];
+  const chats = chosen.length ? chosen.some((place) => !isMail(place)) : list.some((place) => !isMail(place));
+  const what = !list.some(isMail) ? 'chats' : list.every(isMail) ? 'emails' : 'chats and emails';
+  // Nobody sees that an email was read.
+  showOnly('read-about', ...(chats ? ['read-warning'] : []), 'read-cancel', 'read-start');
   $('read-note').hidden = false;
   put($('read-title'), list.length > 0 && chosen.length === list.length ? 'Mark everything as read?' : 'Mark as read?');
-  put($('read-about'), list.length ? `This marks the real chats as read in ${apps.join(' and ')}, also on your phone.` : 'There is nothing unread any more.');
-  put($('read-note'), 'You may appear online for a moment. Archived chats are left alone.');
+  put($('read-about'), list.length ? `This marks the real ${what} as read in ${new Intl.ListFormat('en-GB').format(apps)}, also on your phone.` : 'There is nothing unread any more.');
+  put($('read-note'), chats ? 'You may appear online for a moment. Archived chats are left alone.' : 'Nobody else sees this. It marks every unread email in the inbox, also older ones.');
   drawReads(list, (row, account) => {
     delete row.dataset.state;
     row.querySelector('input').hidden = false;
     row.querySelector('input').checked = ticked.get(account.id) === true;
-    put(row.querySelector('.far'), account.unread === null ? 'New messages' : chatsText(account.unread));
+    put(row.querySelector('.far'), account.unread === null ? 'New messages' : unreadText(account));
   });
   $('read-start').disabled = !chosen.length;
 }
@@ -59,6 +63,7 @@ function resultTitle({ everything, stopped, steps }) {
   if (stopped) return 'Stopped';
   if (steps.every(isWhole)) return everything ? 'Everything is marked as read' : 'Marked as read';
   const count = steps.reduce((sum, { left }) => sum + left.length, 0);
+  if (steps.every(({ id }) => id === 'mail')) return 'Some emails are still unread';
   if (steps.some(({ state, more }) => state === 'failed' || more === 'hidden')) return 'Some chats are still unread';
   if (steps.some(({ more }) => more)) return 'Some chats may still be unread';
   return `Done, except ${count === 1 ? 'one chat' : `${count} chats`}`;
@@ -66,7 +71,10 @@ function resultTitle({ everything, stopped, steps }) {
 
 // Per account: the names in bold, and what to do about it.
 function whatIsLeft({ id, state, left, more }) {
-  const place = placeName(accounts.find((account) => account.id === id));
+  const where = places.find((account) => account.id === id);
+  if (!where) return { id, names: '', text: 'This account is not there any more.' };
+  if (isMail(where)) return { id, names: '', text: 'Some emails could not be marked. Check your internet connection, then try again.' };
+  const place = placeName(where);
   if (state === 'failed') return { id, names: '', text: `${place} did not answer. Open it to see if it is signed in, then try again.` };
   if (more === 'hidden') return { id, names: '', text: `Some chats in ${place} are still unread, but its chat list does not show them. Open it, choose all chats there, then try again.` };
   if (more && !left.length) return { id, names: '', text: `The chat list of ${place} is very long. Older chats in it may still be unread.` };
@@ -112,7 +120,7 @@ function renderRead({ reading }) {
   busyReading = Boolean(reading);
 }
 
-$('read-all').addEventListener('click', () => askRead(accounts.map(({ id }) => id)));
+$('read-all').addEventListener('click', () => askRead(places.map(({ id }) => id)));
 $('cards').addEventListener('click', (event) => {
   const button = event.target.closest('[data-read]');
   if (button) askRead([button.dataset.read]);
@@ -135,7 +143,7 @@ $('read-start').addEventListener('click', async () => {
   $('read-start').disabled = true;
   error.textContent = '';
   try {
-    const result = await app.markRead(accounts.filter((account) => hasUnread(account) && ticked.get(account.id)).map(({ id }) => id));
+    const result = await app.markRead(places.filter((account) => hasUnread(account) && ticked.get(account.id)).map(({ id }) => id));
     error.textContent = result.error ?? '';
   } catch {
     error.textContent = 'Something went wrong. Please try again.';

@@ -2,3 +2,5 @@ node_modules/
 build/
 release/
 *.pem
+google-app.json
+client_secret*.json

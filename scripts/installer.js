@@ -24,6 +24,8 @@ async function make() {
     exe: 'Hushpane.exe',
     setupExe: 'HushpaneSetup.exe',
     setupIcon: path.join(__dirname, '..', 'src', 'icon.ico'),
+    // For the list of installed apps in Windows. The installer gets it from this address.
+    iconUrl: 'https://raw.githubusercontent.com/SSaleh22-stack/hushpane/main/src/icon.ico',
     authors: 'Hushpane',
     version,
     description,
