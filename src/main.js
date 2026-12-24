@@ -20,7 +20,7 @@ const { Files, pathsIn } = require('./files');
 const { ADDRESSES, readClient } = require('./google');
 const { Inbox } = require('./inbox');
 const { Mail } = require('./mail');
-const { DAY, MailFiles, nameOf } = require('./mail-files');
+const { MailFiles, nameOf } = require('./mail-files');
 const { MailKeys } = require('./mail-keys');
 const { MailNotices } = require('./mail-notices');
 const { MailView, SCHEME } = require('./mail-view');
@@ -98,7 +98,6 @@ let updater = null;
 let listed = null; // the chats that a sending screen shows: { account, chats }
 let listing = 0; // counts the lists that were asked for: only the last one is used
 let mail = null;
-let mailFiles = null;
 let choosing = false; // the window for the folder for downloads is open
 let mailPlace = null; // where the window has room for the open email
 let clickedEmail = null; // from a notification, while the app is locked
@@ -304,7 +303,6 @@ function lock() {
   for (const { view } of everyChat()) if (view) view.setVisible(false);
   mailView.show(null);
   mail.closeEmail();
-  mailFiles.clean(DAY);
   mail.cancelConnect(); // only someone who knows the password adds an account
   mail.stopMarking();
   clickedEmail = null;
@@ -448,7 +446,6 @@ async function signOutEverywhere() {
   for (const chat of everyChat()) chat.close();
   notices.forget();
   await mail.clear();
-  mailFiles.clean();
   await Promise.all(ALL_IDS.filter(isChat).map((id) => clearSignIn(partitionOf(id))));
 }
 
@@ -923,13 +920,6 @@ function start() {
   const test = forTests('WHATSLOCK_TEST_GOOGLE');
   let client = null;
   try { client = readClient(fs.readFileSync(path.join(__dirname, 'google-app.json'), 'utf8')); } catch { /* not in this copy */ }
-  mailFiles = new MailFiles({
-    temp: path.join(app.getPath('temp'), 'hushpane-mail'),
-    downloads,
-    openPath: (file) => shell.openPath(file),
-    showItem: (file) => shell.showItemInFolder(file),
-  });
-  mailFiles.clean(); // what was still in use the last time
   mail = new Mail({
     google: {
       client: test ? { id: 'test', secret: '' } : client,
@@ -943,7 +933,7 @@ function start() {
     },
     keys: new MailKeys({ file: data('mail.json'), safe: safeStorage }),
     openBrowser: (url) => shell.openExternal(url),
-    files: mailFiles,
+    files: new MailFiles({ downloads, openPath: (file) => shell.openPath(file), showItem: (file) => shell.showItemInFolder(file) }),
     changed: sync,
     arrived: (id, emails) => {
       const own = store.accounts.find((account) => account.id === id);
@@ -992,7 +982,6 @@ if (app.isPackaged && windows.isInstallerCall(process.argv, IN_WINDOWS)) {
   app.on('will-quit', () => {
     if (screens) screens.stop();
     if (hello) hello.cancel();
-    if (mailFiles) mailFiles.clean();
   });
   app.whenReady().then(start);
 }

@@ -15,7 +15,7 @@ const { addGoogleApp } = require('../scripts/google-app');
 const { cleanLine, pageOf, readEmail, readFrom, rulesFor } = require('../src/email');
 const { SignIn, listen, readClient } = require('../src/google');
 const { Mail } = require('../src/mail');
-const { DAY, MailFiles, canOpen, safeName } = require('../src/mail-files');
+const { MailFiles, canOpen, safeName } = require('../src/mail-files');
 const { MailKeys } = require('../src/mail-keys');
 const { MailNotices } = require('../src/mail-notices');
 const { FakeGoogle, SCOPE, b64 } = require('./fake-google');
@@ -51,8 +51,8 @@ async function setUp(t, { accounts = {}, openBrowser = () => {} } = {}) {
   const keys = new MailKeys({ file, safe });
   const arrived = [];
   const browser = { opened: [], openBrowser };
-  const pc = { downloads: path.join(path.dirname(file), 'Downloads'), temp: path.join(path.dirname(file), 'copies'), programs: [], shown: [] };
-  const files = new MailFiles({ temp: pc.temp, downloads: () => pc.downloads, openPath: async (one) => { pc.programs.push(one); return ''; }, showItem: (one) => pc.shown.push(one) });
+  const pc = { downloads: path.join(path.dirname(file), 'Downloads'), programs: [], shown: [] };
+  const files = new MailFiles({ downloads: () => pc.downloads, openPath: async (one) => { pc.programs.push(one); return ''; }, showItem: (one) => pc.shown.push(one) });
   const mail = new Mail({
     google: { client, addresses: google.addresses, fetch }, keys, changed: () => {}, arrived: (id, emails) => arrived.push([id, emails]),
     openBrowser: (url) => { browser.opened.push(url); browser.openBrowser(url); }, files,
@@ -67,7 +67,7 @@ async function setUp(t, { accounts = {}, openBrowser = () => {} } = {}) {
   };
   // The next look, without waiting a minute.
   const look = async () => { mail.look(true); await settle(); await settle(); await settle(); };
-  return { google, keys, file, mail, arrived, browser, pc, files, begin, look };
+  return { google, keys, file, mail, arrived, browser, pc, begin, look };
 }
 
 const subjects = (mail) => mail.view.emails.map(({ subject }) => subject);
@@ -889,8 +889,8 @@ test('reading an email: the best form of the text, its own pictures and the name
 const attached = (filename, id, size, mimeType = 'application/pdf') => ({ mimeType, filename, headers: [{ name: 'Content-Disposition', value: 'attachment' }], body: { attachmentId: id, size } });
 const withFiles = (...files) => ({ mimeType: 'multipart/mixed', parts: [{ mimeType: 'text/plain', headers: [], body: { data: b64('See the files') } }, ...files] });
 
-test('a file of an email opens as a copy for reading, and can go to Downloads', async (t) => {
-  const { google, mail, pc, files, begin } = await setUp(t, { accounts: { gmail: 'one@example.com' } });
+test('a file of an email goes to the folder for downloads and opens from there', async (t) => {
+  const { google, mail, pc, begin } = await setUp(t, { accounts: { gmail: 'one@example.com' } });
   const plan = crypto.randomBytes(300_000);
   google.add('one@example.com', { id: 'a1', from: 'Lina <lina@example.com>', subject: 'Files', at: NOW, big: { p1: plan.toString('base64url'), p2: b64('MZ'), p3: '' },
     payload: withFiles(attached('خطة Plan.pdf', 'p1', plan.length), attached('setup.exe', 'p2', 2), attached('empty.txt', 'p3', 9), { mimeType: 'message/rfc822', headers: [], body: { size: 0 } }) });
@@ -905,33 +905,38 @@ test('a file of an email opens as a copy for reading, and can go to Downloads', 
   assert.deepEqual(await mail.useFile(0, false), {}, 'a second click does nothing');
   assert.deepEqual(await opening, {});
   assert.deepEqual([list()[0].loading, pc.programs.length], [false, 1]);
-  const [copy] = pc.programs;
-  assert.equal(path.basename(copy), 'خطة Plan.pdf');
-  assert.ok(copy.startsWith(pc.temp) && fs.readFileSync(copy).equals(plan));
-  assert.throws(() => fs.writeFileSync(copy, 'x'), 'only for reading');
-  if (process.platform === 'win32') assert.match(fs.readFileSync(`${copy}:Zone.Identifier`, 'utf8'), /ZoneId=3/, 'Windows knows that it comes from the internet');
-  assert.equal(fs.existsSync(pc.downloads), false);
-
-  assert.deepEqual(await mail.useFile(0, true), {});
   const kept = path.join(pc.downloads, 'خطة Plan.pdf');
+  assert.deepEqual([pc.programs[0], list()[0].saved], [kept, 'Downloads']);
   assert.ok(fs.readFileSync(kept).equals(plan));
-  assert.equal(list()[0].saved, 'Downloads');
-  if (process.platform === 'win32') assert.match(fs.readFileSync(`${kept}:Zone.Identifier`, 'utf8'), /ZoneId=3/);
+  if (process.platform === 'win32') assert.match(fs.readFileSync(`${kept}:Zone.Identifier`, 'utf8'), /ZoneId=3/, 'Windows knows that it comes from the internet');
+
+  // What is there already is not loaded or saved again.
+  const loads = () => google.asked.filter(({ path: asked }) => asked.includes('attachments')).length;
+  await mail.useFile(0, false);
   await mail.useFile(0, true);
-  assert.deepEqual([pc.shown, fs.readdirSync(pc.downloads).length], [[kept], 1], 'then it is shown, not saved again');
-  fs.rmSync(kept);
+  assert.deepEqual([pc.programs, pc.shown, loads()], [[kept, kept], [kept], 1]);
+  await mail.openEmail('gmail', 'a1');
+  assert.equal(list()[0].saved, '');
+  await mail.useFile(0, false);
+  assert.deepEqual([pc.programs.at(-1), fs.readdirSync(pc.downloads)], [kept, ['خطة Plan.pdf']], 'also after the email was closed');
+  fs.writeFileSync(kept, 'changed by the user');
+  await mail.openEmail('gmail', 'a1');
+  await mail.useFile(0, false);
+  assert.equal(pc.programs.at(-1), path.join(pc.downloads, 'خطة Plan (2).pdf'));
+  assert.equal(fs.readFileSync(kept, 'utf8'), 'changed by the user');
+  fs.rmSync(pc.programs.at(-1));
   await mail.useFile(0, true);
-  assert.equal(fs.existsSync(kept), true, 'saved again if it is gone');
+  assert.equal(fs.existsSync(pc.programs.at(-1)), true, 'saved again if it is gone');
 
   // A program is saved, never started.
   await mail.useFile(1, false);
-  assert.equal(pc.programs.length, 1);
+  assert.ok(!pc.programs.some((one) => one.endsWith('.exe')));
   assert.equal(fs.readFileSync(path.join(pc.downloads, 'setup.exe'), 'utf8'), 'MZ');
   assert.match((await mail.useFile(2, false)).error, /could not be loaded/);
   for (const number of [3, 4, -1, NaN]) assert.deepEqual(await mail.useFile(number, false), {});
-  const other = new MailFiles({ temp: pc.temp, downloads: () => pc.downloads, openPath: async () => 'No program', showItem: () => {} });
-  await assert.rejects(other.open('a.pdf', plan), ({ shown }) => /Windows could not open this file/.test(shown));
-  await assert.rejects(other.open('a.exe', plan), ({ shown }) => /Save this file/.test(shown));
+  const other = new MailFiles({ downloads: () => pc.downloads, openPath: async () => 'No program', showItem: () => {} });
+  await assert.rejects(other.open(kept), ({ shown }) => shown === 'Windows could not open this file. It is in Downloads.');
+  assert.equal(await other.open(path.join(pc.downloads, 'setup.exe')), false);
 
   // Another folder from Settings counts from the next file on.
   pc.downloads = path.join(path.dirname(pc.downloads), 'My files');
@@ -942,12 +947,6 @@ test('a file of an email opens as a copy for reading, and can go to Downloads', 
   assert.deepEqual([list()[1].saved, fs.readdirSync(pc.downloads)], ['My files', ['setup.exe']]);
   pc.downloads = path.join(kept, 'inside a file');
   assert.match((await mail.useFile(0, true)).error, /could not be saved in inside a file\. You can choose another folder in Settings/);
-
-  files.clean(DAY);
-  assert.equal(fs.existsSync(copy), true, 'a new copy stays while the app runs');
-  files.clean();
-  assert.deepEqual(fs.readdirSync(pc.temp), []);
-  assert.equal(fs.existsSync(kept), true, 'what was saved stays');
 });
 
 test('a file does not open any more after the email was closed or the app was locked', async (t) => {
@@ -962,7 +961,7 @@ test('a file does not open any more after the email was closed or the app was lo
   mail.closeEmail();
   free();
   assert.deepEqual(await opening, {});
-  assert.deepEqual([pc.programs, fs.existsSync(pc.temp)], [[], false]);
+  assert.deepEqual([pc.programs, fs.existsSync(pc.downloads)], [[], false], 'and it is not saved either');
 
   google.hold = null;
   await mail.openEmail('gmail', 'a1');
@@ -983,7 +982,7 @@ test('the name of a file cannot leave its folder or hide what it is', async () =
   for (const name of ['a.exe', 'a.pdf.exe', 'a.pdf:b.js', 'a.js', 'a.lnk', 'a.html', 'a.svg', 'a.docm', 'a.xlsm', 'a.msi', 'a.scr', 'a.hta', 'a.iso', 'a.one', 'a.url', 'a.eml', 'pdf', 'a.exe. .', '']) assert.equal(canOpen(name), false, name);
 
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hushpane-names-'));
-  const files = new MailFiles({ temp: path.join(folder, 'copies'), downloads: () => path.join(folder, 'Downloads'), openPath: async () => '', showItem: () => {} });
+  const files = new MailFiles({ downloads: () => path.join(folder, 'Downloads'), openPath: async () => '', showItem: () => {} });
   const saved = await Promise.all([1, 2, 3].map((one) => files.save('..\\Plan.pdf', Buffer.from(String(one)))));
   assert.deepEqual(saved.map((file) => path.basename(file)).sort(), ['_Plan (2).pdf', '_Plan (3).pdf', '_Plan.pdf'], 'never over another file');
   assert.ok(saved.every((file) => path.dirname(file) === path.join(folder, 'Downloads')));

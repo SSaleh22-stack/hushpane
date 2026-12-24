@@ -220,22 +220,24 @@ class Mail {
     this.#changed();
   }
 
-  // Loads a file of the open email and opens it in its Windows program. keep: it goes to the
-  // folder for downloads instead, or is shown there. Returns { error } if that did not work.
+  // Loads a file of the open email into the folder for downloads and opens it from there in
+  // its Windows program. keep: it is only saved, or shown if it is there already.
+  // Returns { error } if that did not work.
   async useFile(number, keep) {
     const open = this.#open;
     const file = open?.files[number];
     if (!file?.here || file.loading) return {};
-    const saves = keep || !canOpen(file.name);
-    if (saves && file.saved && this.#files.show(file.saved)) return {};
+    const opens = !keep && canOpen(file.name);
     const box = this.#boxes.get(open.account);
     file.loading = true;
     this.#changed();
     try {
+      if (file.saved && (opens ? await this.#files.open(file.saved) : this.#files.show(file.saved))) return {};
       const bytes = await contentOf(file.part, (part) => box.gmail.content(open.id, part));
       if (!bytes.length && file.size) throw new Error('Empty');
-      if (saves) file.saved = await this.#files.save(file.name, bytes);
-      else if (this.#open === open) await this.#files.open(file.name, bytes); // not when it is locked or closed by now
+      if (opens && this.#open !== open) return {}; // locked or closed by now
+      file.saved = await this.#files.save(file.name, bytes);
+      if (opens && this.#open === open) await this.#files.open(file.saved);
       return {};
     } catch (error) {
       if (error.kind === 'signin') box.check();

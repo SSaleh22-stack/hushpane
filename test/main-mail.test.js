@@ -156,7 +156,7 @@ test('pictures come only after a click, and leave nothing behind', async () => {
   assert.equal(ask('https://shop.example/x.png', 'image'), false);
 });
 
-test('a file opens only from the open email, and its copy is gone after a reset or the end', async () => {
+test('a file opens only from the open email, out of the folder for downloads', async () => {
   google.add('two@example.com', { id: 'b9', from: 'Rami <rami@example.com>', subject: 'Slides', at: NOW - 4 * MINUTE, unread: false, big: { f1: Buffer.from('slides').toString('base64url') },
     payload: { mimeType: 'multipart/mixed', parts: [{ mimeType: 'application/pdf', filename: 'Slides.pdf', headers: [], body: { attachmentId: 'f1', size: 6 } }] } });
   await look();
@@ -165,11 +165,9 @@ test('a file opens only from the open email, and its copy is gone after a reset 
   assert.deepEqual((await state()).mailbox.open.files, [{ name: 'Slides', end: '.pdf', size: '6 bytes', here: true, opens: true, loading: false, saved: '' }]);
   assert.deepEqual(await call('use-file', 0), {});
   assert.equal(programs.length, 1);
-  assert.ok(programs[0].startsWith(path.join(folder, 'hushpane-mail')) && fs.existsSync(programs[0]));
+  assert.deepEqual([programs[0], fs.readFileSync(programs[0], 'utf8')], [path.join(folder, 'Slides.pdf'), 'slides']);
   await call('show', 'home');
   assert.equal(await call('use-file', 0), undefined, 'not from another place');
-  require('electron').app.emit('will-quit');
-  assert.equal(fs.existsSync(programs[0]), false);
   await call('show', 'mail');
   await call('open-email', 'gmail', 'a1');
 });
@@ -206,7 +204,8 @@ test('Settings shows the folder for downloads, and another one counts for emails
   await call('close-settings');
   await call('show', 'mail');
   await call('open-email', 'gmail-2', 'b9');
-  assert.deepEqual(await call('use-file', 0, true), {});
+  assert.deepEqual(await call('use-file', 0), {});
+  assert.equal(programs.at(-1), path.join(chosen, 'Slides.pdf'), 'opened from the chosen folder');
   assert.deepEqual([fs.readdirSync(chosen), (await state()).mailbox.open.files[0].saved], [['Slides.pdf'], 'My files']);
   main.quickLock();
   assert.equal((await state()).downloads, null, 'not on the lock screen');

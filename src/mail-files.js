@@ -1,12 +1,9 @@
 'use strict';
-// The files of an email on this PC: a copy that opens in its Windows program, or one that
-// stays in the folder for downloads. A copy is for reading only, and it is deleted when the
-// app closes.
+// The files of an email on this PC. They go to the folder for downloads, also those that the
+// user opens, and stay there.
 
 const fs = require('node:fs');
 const path = require('node:path');
-
-const DAY = 24 * 60 * 60_000;
 
 // What only shows something. Every other type could run something, or show a page that
 // pretends to be another one, so it can be saved but not opened from an email.
@@ -25,7 +22,16 @@ function safeName(name) {
 const extensionOf = (name) => path.extname(safeName(name));
 const canOpen = (name) => CAN_OPEN.has(extensionOf(name).slice(1).toLowerCase());
 
-// Writes a new file and never over another one: "Plan.pdf", "Plan (2).pdf".
+async function holds(file, bytes) {
+  try {
+    return (await fs.promises.stat(file)).size === bytes.length && (await fs.promises.readFile(file)).equals(bytes);
+  } catch {
+    return false; // a folder, or a program does not share it
+  }
+}
+
+// Writes a new file and never over another one: "Plan.pdf", "Plan (2).pdf". If the same file
+// is there already, that one is used. Returns where it is.
 async function write(folder, name, bytes) {
   await fs.promises.mkdir(folder, { recursive: true });
   const { name: own, ext } = path.parse(safeName(name));
@@ -35,8 +41,9 @@ async function write(folder, name, bytes) {
     try {
       handle = await fs.promises.open(file, 'wx');
     } catch (error) {
-      if (error.code === 'EEXIST' && i < 1000) continue;
-      throw error;
+      if (error.code !== 'EEXIST' || i >= 1000) throw error;
+      if (await holds(file, bytes)) return file;
+      continue;
     }
     try {
       await handle.writeFile(bytes);
@@ -57,33 +64,16 @@ const nameOf = (folder) => path.basename(folder) || folder; // "D:\" has no othe
 const shown = (message) => Object.assign(new Error(message), { shown: message });
 
 class MailFiles {
-  #temp;
   #downloads;
   #openPath;
   #showItem;
 
-  // temp: a folder only for the copies. downloads: gives the folder for what is saved. openPath: opens a file in its program, and returns
-  // what went wrong. showItem: shows a file in its folder.
-  constructor({ temp, downloads, openPath, showItem }) {
-    this.#temp = temp;
+  // downloads: gives the folder. openPath: opens a file in its program, and returns what went
+  // wrong. showItem: shows a file in its folder.
+  constructor({ downloads, openPath, showItem }) {
     this.#downloads = downloads;
     this.#openPath = openPath;
     this.#showItem = showItem;
-  }
-
-  async open(name, bytes) {
-    if (!canOpen(name)) throw shown('Save this file to open it.');
-    this.clean(DAY);
-    let file;
-    try {
-      await fs.promises.mkdir(this.#temp, { recursive: true });
-      file = await write(await fs.promises.mkdtemp(path.join(this.#temp, 'file-')), name, bytes);
-      await mark(file);
-      await fs.promises.chmod(file, 0o444); // so a program asks where to save changes
-    } catch {
-      throw shown('This file could not be opened. Try to save it.');
-    }
-    if (await this.#openPath(file)) throw shown('Windows could not open this file. Try to save it.');
   }
 
   // Returns where it is.
@@ -95,27 +85,18 @@ class MailFiles {
     return file;
   }
 
-  // Returns false if it is not there any more.
+  // Both return false if the file is not there any more.
+  async open(file) {
+    if (!fs.existsSync(file) || !canOpen(path.basename(file))) return false;
+    if (await this.#openPath(file)) throw shown(`Windows could not open this file. It is in ${nameOf(path.dirname(file))}.`);
+    return true;
+  }
+
   show(file) {
     if (!fs.existsSync(file)) return false;
     this.#showItem(file);
     return true;
   }
-
-  // Deletes the copies, or only those older than this. One that a program still holds stays
-  // until the next time.
-  clean(olderThan = 0) {
-    let folders = [];
-    try { folders = fs.readdirSync(this.#temp); } catch { return; }
-    for (const name of folders) {
-      const folder = path.join(this.#temp, name);
-      try {
-        if (olderThan && Date.now() - fs.statSync(folder).mtimeMs < olderThan) continue;
-        for (const file of fs.readdirSync(folder)) fs.chmodSync(path.join(folder, file), 0o666);
-        fs.rmSync(folder, { recursive: true, force: true });
-      } catch { /* in use */ }
-    }
-  }
 }
 
-module.exports = { DAY, MailFiles, canOpen, extensionOf, nameOf, safeName };
+module.exports = { MailFiles, canOpen, extensionOf, nameOf, safeName };
