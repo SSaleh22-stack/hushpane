@@ -241,18 +241,31 @@ test('accounts: two in each app, with names, and nothing else gets in', () => {
   assert.equal(readAccounts([{ id: 'whatsapp', name: 'x'.repeat(500) }])[0].name.length, 20);
 });
 
-test('Home keeps the newest 50 messages, newest first, and can forget an account', () => {
+test('Home keeps the newest 30 messages of each account, newest first, and can forget an account', () => {
   const inbox = new Inbox();
-  for (let i = 1; i <= 60; i += 1) inbox.add(i % 2 ? 'whatsapp' : 'telegram', 'Sara', `message ${i}\nline two`, i);
-  assert.equal(inbox.messages.length, 50);
-  assert.deepEqual([inbox.messages[0].text, inbox.lastAt('telegram'), inbox.lastAt('whatsapp')], ['message 60 line two', 60, 59]);
-  assert.equal(new Set(inbox.messages.map((message) => message.id)).size, 50);
+  inbox.add('telegram-2', 'Hana', 'A quiet account', 0);
+  for (let i = 1; i <= 80; i += 1) inbox.add(i % 2 ? 'whatsapp' : 'telegram', 'Sara', `message ${i}\nline two`, i);
+  assert.equal(inbox.messages.length, 61);
+  assert.equal(inbox.messages.at(-1).text, 'A quiet account', 'busy accounts do not push it out');
+  assert.equal(inbox.messages.at(-2).at, 21, 'the oldest ones go');
+  assert.deepEqual([inbox.messages[0].text, inbox.lastAt('telegram'), inbox.lastAt('whatsapp')], ['message 80 line two', 80, 79]);
+  assert.equal(new Set(inbox.messages.map((message) => message.id)).size, 61);
   inbox.add('telegram', { toString: () => 'x' }, 5);
-  inbox.add('telegram', 'Omar', 'x'.repeat(10_000), 61);
+  inbox.add('telegram', 'Omar', 'x'.repeat(10_000), 81);
   assert.equal(inbox.messages[0].text.length, 200);
   inbox.forget('telegram');
-  assert.ok(inbox.messages.every((message) => message.account === 'whatsapp'));
+  assert.ok(inbox.messages.every((message) => message.account !== 'telegram'));
   assert.equal(inbox.lastAt('telegram'), 0);
+});
+
+test('the top bar is as high in the app as on its page, and the Windows buttons have its colour', () => {
+  const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'src', name), 'utf8');
+  const [app, css] = [read('main.js'), read('shell/shell.css')];
+  const [, height] = /const BAR_HEIGHT = (\d+);/.exec(app);
+  assert.match(css, new RegExp(`grid-template-rows: ${height}px 1fr;`));
+  const [, light, dark] = /--frame: light-dark\((#\w+), (#\w+)\);/.exec(css);
+  const colours = [...app.matchAll(/color: '(#\w+)', symbolColor/g)].map(([, colour]) => colour);
+  assert.deepEqual(colours, [dark, light]);
 });
 
 test('sending: the limits hold, whatever the window asks for', () => {

@@ -1,11 +1,16 @@
 'use strict';
 // All Gmail accounts together: one list, the open email, and connecting or removing an
-// account. Everything is in memory only, except the key of each account (see mail-keys.js).
+// account. Everything is in memory only, except the key of each account (see mail-keys.js)
+// and the files that the user opens or saves (see mail-files.js).
 
-const { Gmail } = require('./gmail');
+const { Gmail, TABS } = require('./gmail');
 const { SignIn } = require('./google');
 const { Mailbox } = require('./mailbox');
-const { pageOf, readEmail } = require('./email');
+const { contentOf, pageOf, readEmail } = require('./email');
+const { sizeText } = require('./files');
+const { canOpen, extensionOf } = require('./mail-files');
+
+const ON_HOME = 30; // emails of each account at most
 
 const NOT_OPENED = {
   gone: 'This email is not there any more.',
@@ -16,10 +21,20 @@ const NOT_ADDED = {
   signin: 'Google does not allow this account to use Hushpane.',
 };
 
+// The end of the name is on its own, so that it is always seen.
+function fileView({ name, size, here, loading, saved }) {
+  const end = extensionOf(name).length;
+  return {
+    name: name.slice(0, name.length - end), end: name.slice(name.length - end), size: size ? sizeText(size) : '',
+    here, opens: canOpen(name), loading, saved: Boolean(saved),
+  };
+}
+
 class Mail {
   #google;
   #keys;
   #openBrowser;
+  #files;
   #changed;
   #arrived;
   #boxes = new Map(); // by the account's id
@@ -30,13 +45,16 @@ class Mail {
   #marking = null; // { marked, total, stopped }
 
   filter = null; // the only account in the list, or nothing for all of them
+  tab = TABS[0]; // the one in front
 
   // google: { client, addresses, fetch }. client: nothing, if this copy has no app ID.
+  // files: puts the files of an email on this PC (see mail-files.js).
   // arrived: gets the account's id and its new emails.
-  constructor({ google, keys, openBrowser, changed, arrived }) {
+  constructor({ google, keys, openBrowser, files, changed, arrived }) {
     this.#google = google;
     this.#keys = keys;
     this.#openBrowser = openBrowser;
+    this.#files = files;
     this.#changed = changed;
     this.#arrived = arrived;
   }
@@ -120,6 +138,7 @@ class Mail {
       throw error;
     }
     this.#started = true;
+    this.tab = TABS[0]; // the others of this account are not loaded yet
     this.#add(id, { email, key, access }).check();
   }
 
@@ -158,6 +177,7 @@ class Mail {
     this.#keys.clear();
     for (const id of [...this.#boxes.keys()]) this.#forget(id);
     this.filter = null;
+    this.tab = TABS[0];
     for (const key of saved.filter(Boolean)) new Gmail({ google: this.#google, key }).revoke().catch(() => {});
   }
 
@@ -170,13 +190,16 @@ class Mail {
     const turn = this.#turn += 1;
     const open = { account, id, email: { ...found }, status: 'loading', content: null, files: [], far: false, showFar: false };
     this.#open = open;
+    // So the list behind it, for the way back, is the one with this email.
+    if (this.filter !== account) this.filter = null;
+    this.openTab(found.tab);
     this.#changed();
     try {
       const content = await readEmail(await box.gmail.parts(id), (part) => box.gmail.content(id, part));
       if (turn !== this.#turn) return;
       const { far } = pageOf(content);
-      Object.assign(open, { content, files: content.files, far, status: 'shown' });
-      if (box.find(id)?.unread) box.mark([id], false).catch(() => {}); // the list then shows it as unread again
+      Object.assign(open, { content, files: content.files.map((file) => ({ ...file, loading: false, saved: '' })), far, status: 'shown' });
+      if (box.find(id)?.unread) box.mark([id], false, found.tab).catch(() => {}); // the list then shows it as unread again
     } catch (error) {
       if (turn !== this.#turn) return;
       Object.assign(open, { status: 'failed', problem: NOT_OPENED[error.kind] ?? 'This email could not be loaded.' });
@@ -196,11 +219,37 @@ class Mail {
     this.#changed();
   }
 
+  // Loads a file of the open email and opens it in its Windows program. keep: it goes to
+  // Downloads instead, or is shown there. Returns { error } if that did not work.
+  async useFile(number, keep) {
+    const open = this.#open;
+    const file = open?.files[number];
+    if (!file?.here || file.loading) return {};
+    const saves = keep || !canOpen(file.name);
+    if (saves && file.saved && this.#files.show(file.saved)) return {};
+    const box = this.#boxes.get(open.account);
+    file.loading = true;
+    this.#changed();
+    try {
+      const bytes = await contentOf(file.part, (part) => box.gmail.content(open.id, part));
+      if (!bytes.length && file.size) throw new Error('Empty');
+      if (saves) file.saved = await this.#files.save(file.name, bytes);
+      else if (this.#open === open) await this.#files.open(file.name, bytes); // not when it is locked or closed by now
+      return {};
+    } catch (error) {
+      if (error.kind === 'signin') box.check();
+      return { error: error.shown ?? NOT_OPENED[error.kind] ?? 'This file could not be loaded. Please try again.' };
+    } finally {
+      file.loading = false;
+      this.#changed();
+    }
+  }
+
   // Marks the open email as unread, or as read again. Returns whether that worked.
   async markOpen(unread) {
     if (!this.#open) return false;
-    const { account, id } = this.#open;
-    try { await this.#boxes.get(account).mark([id], unread); } catch { return false; }
+    const { account, id, email } = this.#open;
+    try { await this.#boxes.get(account).mark([id], unread, email.tab); } catch { return false; }
     return true;
   }
 
@@ -224,13 +273,22 @@ class Mail {
 
   #chosen(filter = this.filter) { return [...this.#boxes].filter(([id, box]) => box && (!filter || id === filter)); }
 
-  showOlder() { return Promise.all(this.#chosen().map(([, box]) => box.showMore())); }
+  showOlder() { return Promise.all(this.#chosen().map(([, box]) => box.showMore(this.tab))); }
 
-  choose(id) { this.filter = this.#boxes.has(id) ? id : null; }
+  choose(id) {
+    this.filter = this.#boxes.has(id) ? id : null;
+    this.openTab(this.tab);
+  }
 
-  // Marks all unread emails as read, of the account in the list or of all of them.
+  openTab(name) {
+    if (!TABS.includes(name)) return;
+    this.tab = name;
+    for (const [, box] of this.#chosen()) box.open(name);
+  }
+
+  // Marks all unread emails of a tab as read, of the account in the list or of all of them.
   // Returns { marked, total, failed }. failed: at least one account did not take it.
-  async markAll({ filter = this.filter, told = () => {} } = {}) {
+  async markAll({ filter = this.filter, tab = this.tab, told = () => {} } = {}) {
     if (this.#marking) return { marked: 0, total: 0, failed: true };
     const job = { stopped: false };
     this.#marking = job;
@@ -238,6 +296,7 @@ class Mail {
     const boxes = this.#chosen(filter).filter(([, box]) => box.state === 'ready').map(([, box]) => ({ box, marked: 0, total: 0 }));
     const sum = (part) => boxes.reduce((all, one) => all + one[part], 0);
     const results = await Promise.allSettled(boxes.map((one) => one.box.markAll({
+      tab,
       stopped: () => job.stopped,
       told: ({ marked, total }) => { Object.assign(one, { marked, total }); told({ marked: sum('marked'), total: sum('total') }); },
     })));
@@ -248,9 +307,10 @@ class Mail {
 
   stopMarking() { if (this.#marking) this.#marking.stopped = true; }
 
-  // For the "Mark as read" window on Home, where Mail is one place like a chat account.
+  // For the "Mark as read" window on Home, where Mail is one place like a chat account. It
+  // is about Primary, like the number there.
   get place() {
-    return { wake: async () => {}, markAll: (told) => this.markAll({ filter: null, told }), stopReading: () => this.stopMarking() };
+    return { wake: async () => {}, markAll: (told) => this.markAll({ filter: null, tab: TABS[0], told }), stopReading: () => this.stopMarking() };
   }
 
   // --- For the window ---------------------------------------------------------------------
@@ -258,10 +318,17 @@ class Mail {
   // The accounts with their state, without anything from the emails.
   stateOf(id) {
     const box = this.#boxes.get(id);
-    if (box === null) return { state: 'signin', problem: '', unread: 0, lastAt: 0, email: '' };
-    if (!box) return { state: this.possible ? 'loading' : 'failed', problem: this.possible ? '' : 'This copy of Hushpane cannot connect to Gmail.', unread: 0, lastAt: 0, email: '' };
-    const { state, problem, unread, lastAt, email } = box;
-    return { state, problem, unread: state === 'ready' ? unread : 0, lastAt, email };
+    if (box === null) return { state: 'signin', problem: '', unread: 0, many: false, email: '' };
+    if (!box) return { state: this.possible ? 'loading' : 'failed', problem: this.possible ? '' : 'This copy of Hushpane cannot connect to Gmail.', unread: 0, many: false, email: '' };
+    const { state, problem, unread, many, email } = box;
+    return { state, problem, unread: state === 'ready' ? unread : 0, many: state === 'ready' && many, email };
+  }
+
+  // For Home: the newest unread emails in Primary of every account.
+  get news() {
+    return [...this.#boxes].filter(([, box]) => box?.state === 'ready').flatMap(([account, box]) => box.tab('primary').emails.filter(({ unread }) => unread).slice(0, ON_HOME)
+      .map(({ id, from, subject, at }) => ({ id: `${account} ${id}`, account, from, text: subject || 'No subject', at, email: id })))
+      .sort((a, b) => b.at - a.at);
   }
 
   get signingIn() { return this.#signIn && { again: this.#signIn.again }; }
@@ -269,22 +336,30 @@ class Mail {
   // What is on the Mail screen.
   get view() {
     const boxes = this.#chosen();
+    const tabs = TABS.map((name) => {
+      const parts = boxes.map(([account, box]) => ({ account, ...box.tab(name) }));
+      return { name, parts, used: parts.some(({ used }) => used), unread: parts.reduce((sum, { unread }) => sum + unread, 0), many: parts.some(({ many }) => many) };
+    });
+    const { parts, unread } = tabs.find(({ name }) => name === this.tab);
     // An account with a lot of email reaches less far back. Before that moment the list
     // would have holes, so it ends there until the user asks for older ones.
-    const from = Math.max(0, ...boxes.map(([, box]) => box.from));
-    const emails = boxes.flatMap(([account, box]) => box.emails.filter(({ at }) => at >= from)
-      .map(({ id, from: sender, subject, at, unread }) => ({ id: `${account} ${id}`, account, email: id, from: sender, subject, at, unread })));
+    const from = Math.max(0, ...parts.map((part) => part.from));
+    const emails = parts.flatMap(({ account, emails: all }) => all.filter(({ at }) => at >= from)
+      .map(({ id, from: sender, subject, start, at, unread: still }) => ({ id: `${account} ${id}`, account, email: id, from: sender, subject, start, at, unread: still })));
     const open = this.#open;
     return {
-      filter: this.filter,
+      filter: this.filter, tab: this.tab,
+      // A tab without emails is left out: it can be one that is turned off in Gmail.
+      tabs: tabs.filter(({ name, used }) => used || name === TABS[0] || name === this.tab).map(({ name, unread: count, many }) => ({ id: name, unread: count, many })),
       emails: emails.sort((a, b) => b.at - a.at),
-      older: from ? (boxes.some(([, box]) => box.from === from && box.canShowMore) ? 'more' : 'end') : 'none',
-      unread: boxes.reduce((sum, [, box]) => sum + box.unread, 0),
+      loading: boxes.some(([, box], i) => !parts[i].loaded && !box.problem && box.state !== 'signin'),
+      older: from ? (parts.some((part) => part.from === from && part.canShowMore) ? 'more' : 'end') : 'none',
+      unread,
       marking: Boolean(this.#marking),
       open: open && {
         account: open.account, email: open.id, from: open.email.from, address: open.email.address, subject: open.email.subject, at: open.email.at,
         unread: this.#boxes.get(open.account)?.find(open.id)?.unread ?? false,
-        status: open.status, problem: open.problem ?? '', files: open.files, pictures: open.far ? (open.showFar ? 'shown' : 'hidden') : 'none',
+        status: open.status, problem: open.problem ?? '', files: open.files.map(fileView), pictures: open.far ? (open.showFar ? 'shown' : 'hidden') : 'none',
       },
     };
   }

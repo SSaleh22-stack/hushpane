@@ -9,10 +9,10 @@ Hushpane is independent. WhatsApp, Meta, Telegram and Google did not make it and
 - **Lock.** Asks for your password when it opens, when Windows locks or sleeps, with Ctrl + Alt + L, and after a time without mouse and keyboard if you want that. Windows Hello can be used too.
 - **Offline when minimized.** The chat pages are told that nobody is looking, so you do not appear online. Notifications keep arriving.
 - **Blur.** Names, messages and pictures are blurred while a second screen is connected. In Settings you can also keep it always off or always on, and a button turns it on or off at any time. Point at a chat or message to read only that one.
-- **Home.** Unread chats, unread emails and the latest messages of all accounts on one page. Up to two WhatsApp, two Telegram and five Gmail accounts.
-- **Gmail in one inbox.** The emails of all your Gmail accounts in one list, newest first, or only those of one account. Read them, mark them as read or unread, or open them in Gmail to answer. The blur and the lock cover them too.
+- **Home.** A column for each chat account with its newest messages, and one for Mail with the unread emails. Up to two WhatsApp, two Telegram and five Gmail accounts.
+- **Gmail in one inbox.** The emails of all your Gmail accounts in one list, newest first, or only those of one account, in the same tabs as in Gmail: Primary, Promotions, Social, Updates and Forums. Read them, open or save their files, mark them as read or unread, or open them in Gmail to answer. The blur and the lock cover them too.
 - **Send to several chats.** Up to 20 chats, one after the other, with a pause of 5 to 60 seconds.
-- **Mark as read.** Marks the unread chats of all accounts, or of only one, as read in WhatsApp and Telegram themselves, and the unread emails in Gmail. Muted chats too, archived chats not. It asks first and can be stopped.
+- **Mark as read.** Marks the unread chats of all accounts, or of only one, as read in WhatsApp and Telegram themselves, and the unread emails in Primary in Gmail. The other tabs have a button of their own. Muted chats too, archived chats not. It asks first and can be stopped.
 - **Files from a folder.** Right-click up to 30 files, choose "Send to" and then Hushpane, and pick a chat. In Windows 11, "Send to" is behind "Show more options". The files wait in the chat until you press send yourself. Settings can take Hushpane out of that menu.
 - **Themes and settings.** Light, dark or the same as Windows.
 
@@ -38,9 +38,11 @@ New versions are found inside the app. Each one is signed, and the app refuses f
 - You sign in on Google's own page in your normal browser. Hushpane never sees your Google password.
 - Google shows a warning that it has not verified Hushpane, because that check costs money every year. Hushpane then asks for the permission to read your email and to change it, which Google needs for "mark as read". Hushpane never writes, sends or deletes an email.
 - Google gives Hushpane a key for each account. Windows encrypts it for your Windows user. When you remove the account in Settings, Hushpane deletes the key and ends the access at Google. That also signs out Hushpane on your other PCs with the same Gmail account.
-- Emails are only kept in memory and never saved on the PC. Once a minute, Hushpane asks Google whether anything is new.
+- Emails are only kept in memory and never saved on the PC, except the files that you open or save. Once a minute, Hushpane asks Google whether anything is new.
 - An email can run no code. Pictures from the internet stay hidden until you ask for them, because they tell the sender that you opened the email. Links open in your normal browser.
-- To save an attached file or to answer, open the email in Gmail.
+- Click a file in an email to open it in its Windows program. For that, Windows needs a copy on the disk. It is for reading only, and Hushpane deletes it when it closes, or at its next start if the file was still in use. The arrow saves the file in Downloads, where it stays.
+- Files that could run something, such as programs and web pages, can be saved but not opened from an email.
+- To answer, open the email in Gmail.
 
 ## In the Windows "Share" window
 

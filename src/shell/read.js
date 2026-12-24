@@ -41,7 +41,7 @@ function drawQuestion() {
   $('read-note').hidden = false;
   put($('read-title'), list.length > 0 && chosen.length === list.length ? 'Mark everything as read?' : 'Mark as read?');
   put($('read-about'), list.length ? `This marks the real ${what} as read in ${new Intl.ListFormat('en-GB').format(apps)}, also on your phone.` : 'There is nothing unread any more.');
-  put($('read-note'), chats ? 'You may appear online for a moment. Archived chats are left alone.' : 'Nobody else sees this. It marks every unread email in the inbox, also older ones.');
+  put($('read-note'), chats ? 'You may appear online for a moment. Archived chats are left alone.' : 'Nobody else sees this. It marks every unread email in Primary, also older ones. Promotions and the other tabs stay as they are.');
   drawReads(list, (row, account) => {
     delete row.dataset.state;
     row.querySelector('input').hidden = false;
@@ -121,7 +121,7 @@ function renderRead({ reading }) {
 }
 
 $('read-all').addEventListener('click', () => askRead(places.map(({ id }) => id)));
-$('cards').addEventListener('click', (event) => {
+$('columns').addEventListener('click', (event) => {
   const button = event.target.closest('[data-read]');
   if (button) askRead([button.dataset.read]);
 });

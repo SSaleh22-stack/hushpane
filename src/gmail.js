@@ -6,11 +6,18 @@ const { refresh, revoke } = require('./google');
 const { cleanLine, readFrom } = require('./email');
 
 const ANSWER_TIME = 30_000;
+const FILE_TIME = 10 * 60_000; // a big file on a slow connection
 const AT_ONCE = 6; // questions at the same time
 const MOST_IN_LIST = 500; // Google's own limits
 const MOST_TO_MARK = 1000;
-// The tabs next to "Primary".
-const OTHER_TABS = ['CATEGORY_SOCIAL', 'CATEGORY_PROMOTIONS', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'];
+const MOST_PAGES = 10; // of the inbox, to sort it into tabs
+const MAX_START = 200; // of the text of an email in the list
+// Gmail's own tabs, in its order. Google puts a label on each email in the tabs next to
+// "Primary". Primary itself has none that is always there: it is the rest of the inbox.
+const LABELS = { promotions: 'CATEGORY_PROMOTIONS', social: 'CATEGORY_SOCIAL', updates: 'CATEGORY_UPDATES', forums: 'CATEGORY_FORUMS' };
+const OTHERS = Object.keys(LABELS);
+const TABS = ['primary', ...OTHERS];
+const labelsOf = (tab) => (LABELS[tab] ? ['INBOX', LABELS[tab]] : ['INBOX']);
 
 // kind: 'signin' (the user has to sign in again), 'off' (Gmail is not turned on in the
 // Google project), 'wait' (asked too much), 'gone' (not there any more), 'away' (no answer)
@@ -22,6 +29,17 @@ function kindOf(status, text) {
   if (/accessNotConfigured|SERVICE_DISABLED/.test(text)) return 'off';
   if (status === 429 || /rateLimitExceeded|RATE_LIMIT_EXCEEDED|quotaExceeded/i.test(text)) return 'wait';
   return status === 404 ? 'gone' : 'failed';
+}
+
+const SIGNS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+// How an email starts. Google writes it like a piece of a web page. Many senders of
+// promotions fill it up with characters that cannot be seen.
+function startOf(snippet) {
+  const text = String(snippet ?? '').replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{2,4}));/gi, (all, number, hex, name) => {
+    const code = number ? Number(number) : parseInt(hex, 16);
+    return name ? SIGNS[name.toLowerCase()] ?? all : code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
+  });
+  return cleanLine(text.replace(/[\u00ad\u034f\u200b\u2060\ufeff]+/g, ' ').replace(/(?<=\s|^)[\u200c\u200d]+(?=\s|$)/g, ' '), MAX_START);
 }
 
 async function inTurns(items, action) {
@@ -52,7 +70,7 @@ class Gmail {
     return this.#renewing;
   }
 
-  async #ask(path, { query = {}, body, again = true } = {}) {
+  async #ask(path, { query = {}, body, time = ANSWER_TIME, again = true } = {}) {
     if (Date.now() >= this.#access.until) await this.#renew();
     const { token } = this.#access;
     const words = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value].flat().map((one) => [name, String(one)])));
@@ -61,7 +79,7 @@ class Gmail {
     try {
       response = await this.#google.fetch(`${this.#google.addresses.mail}/${path}?${words}`, {
         method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
-        ...(body && { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.timeout(ANSWER_TIME),
+        ...(body && { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.timeout(time),
       });
       text = await response.text();
     } catch (error) {
@@ -69,7 +87,7 @@ class Gmail {
     }
     if (response.status === 401 && again) {
       if (token === this.#access.token) this.#access = { token: '', until: 0 };
-      return this.#ask(path, { query, body, again: false });
+      return this.#ask(path, { query, body, time, again: false });
     }
     if (!response.ok) throw problem(kindOf(response.status, text), `Gmail: ${response.status}`);
     try { return text ? JSON.parse(text) : {}; } catch { throw problem('failed', 'Gmail: no answer that can be read'); }
@@ -97,21 +115,58 @@ class Gmail {
     return { ids: messages.map(({ id }) => id), next: nextPageToken };
   }
 
-  // Newest first. next: there are more.
-  inbox(most) { return this.#ids(['INBOX'], most); }
-  unread(page) { return this.#ids(['INBOX', 'UNREAD'], MOST_IN_LIST, page); }
-  async unreadCount() { return Number((await this.#ask('labels/INBOX')).messagesUnread) || 0; }
+  // The newest emails of the inbox by tab: { primary: { ids, more }, promotions: … }, each
+  // newest first. more: there are older ones. It looks further back until Primary has
+  // enough. As far as the list of the inbox goes back, the other tabs are known as well,
+  // because every email in them is also in the inbox.
+  async #sort(labels, enough) {
+    const lists = new Map(TABS.map((tab) => [tab, { ids: [], next: undefined, more: true }]));
+    const rest = lists.get('primary');
+    const inbox = rest.ids;
+    for (let page = 0; page < MOST_PAGES && rest.more && rest.ids.length < enough; page += 1) {
+      await Promise.all([...lists].filter(([, list]) => list.more).map(async ([tab, list]) => {
+        const { ids, next } = await this.#ids([...labelsOf(tab), ...labels], MOST_IN_LIST, list.next);
+        if (tab === 'primary') inbox.push(...ids);
+        else list.ids.push(...ids);
+        Object.assign(list, { next, more: Boolean(next) });
+      }));
+      const others = new Set(OTHERS.flatMap((tab) => lists.get(tab).ids));
+      rest.ids = inbox.filter((id) => !others.has(id));
+    }
+    return Object.fromEntries([...lists].map(([tab, { ids, more }]) => [tab, { ids, more }]));
+  }
+  inbox(enough) { return this.#sort([], enough); }
+  unread() { return this.#sort(['UNREAD'], Infinity); }
+
+  // Every unread email of one tab. stopped: the user does not want to wait any more.
+  async unreadIn(tab, stopped = () => false) {
+    const all = async (one) => {
+      const found = [];
+      let next;
+      do {
+        const page = await this.#ids([...labelsOf(one), 'UNREAD'], MOST_IN_LIST, next);
+        found.push(...page.ids);
+        next = page.next;
+      } while (next && !stopped());
+      return found;
+    };
+    const ids = await all(tab);
+    if (tab !== 'primary') return stopped() ? [] : ids;
+    // The others come after the inbox. So what comes in during this is not taken for Primary.
+    const others = new Set((await Promise.all(OTHERS.map(all))).flat());
+    return stopped() ? [] : ids.filter((id) => !others.has(id));
+  }
 
   // What the list shows. An email that is gone in the meantime is left out.
   async headers(ids) {
     const found = await inTurns(ids, async (id) => {
       try {
         const query = { format: 'metadata', metadataHeaders: ['From', 'Subject'] };
-        const { threadId, labelIds = [], internalDate, payload } = await this.#ask(`messages/${encodeURIComponent(id)}`, { query });
+        const { threadId, labelIds = [], internalDate, payload, snippet } = await this.#ask(`messages/${encodeURIComponent(id)}`, { query });
         const header = (name) => payload?.headers?.find((one) => one.name.toLowerCase() === name)?.value ?? '';
         return {
-          id, thread: threadId, ...readFrom(header('from')), subject: cleanLine(header('subject')), at: Number(internalDate) || 0,
-          unread: labelIds.includes('UNREAD'), primary: !labelIds.some((label) => OTHER_TABS.includes(label)),
+          id, thread: threadId, ...readFrom(header('from')), subject: cleanLine(header('subject')), start: startOf(snippet), at: Number(internalDate) || 0,
+          unread: labelIds.includes('UNREAD'), tab: OTHERS.find((tab) => labelIds.includes(LABELS[tab])) ?? 'primary',
         };
       } catch (error) {
         if (error.kind === 'gone') return null;
@@ -123,8 +178,8 @@ class Gmail {
 
   // The whole email, in the parts it is made of.
   async parts(id) { return (await this.#ask(`messages/${encodeURIComponent(id)}`, { query: { format: 'full' } })).payload ?? {}; }
-  // The content of a big part, which Google does not send along.
-  async content(id, part) { return String((await this.#ask(`messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(part)}`)).data ?? ''); }
+  // The content of a big part or a file, which Google does not send along.
+  async content(id, part) { return String((await this.#ask(`messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(part)}`, { time: FILE_TIME })).data ?? ''); }
 
   async mark(ids, unread) {
     for (let at = 0; at < ids.length; at += MOST_TO_MARK) {
@@ -136,4 +191,4 @@ class Gmail {
   revoke() { return revoke(this.#google, this.key); }
 }
 
-module.exports = { Gmail };
+module.exports = { Gmail, TABS };

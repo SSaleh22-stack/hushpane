@@ -13,8 +13,8 @@ run(async () => {
   const { chats } = whats;
   const inPage = (id, code) => pageOf(chats[id])(code);
   const texts = (selector) => inShell(`[...document.querySelectorAll('${selector}')].map((el) => el.textContent.trim())`);
-  const cards = () => inShell("[...document.querySelectorAll('#cards .open')].map((card) => ['b', '.who small', 'strong', '.when'].map((part) => card.querySelector(part).textContent).join('|'))");
-  const rows = () => inShell("[...document.querySelectorAll('#messages button')].map((row) => [row.querySelector('.account').textContent, ...[...row.querySelectorAll('.private')].map((el) => el.textContent)].join('|'))");
+  const columns = () => inShell("[...document.querySelectorAll('#columns .column')].map((column) => ['.open b', '.open small', '.tip p', '.tip button'].map((part) => column.querySelector(part).textContent).join('|'))");
+  const rows = () => inShell("[...document.querySelectorAll('#columns .rows button')].map((row) => [row.closest('.column').querySelector('.open b').textContent, ...[...row.querySelectorAll('.private')].map((el) => el.textContent)].join('|'))");
   const notify = (id, from, text, click = '') => inPage(id, `(() => { const n = new Notification(${JSON.stringify(from)}, { body: ${JSON.stringify(text)}, silent: true });
     ${click && "n.dispatchEvent(new Event('click'));"} const r = [n.title, n.body]; n.close(); return r; })()`);
   const ready = (id) => until(`${id} loaded`, async () => chats[id]?.view && !chats[id].view.webContents.isLoading() && inPage(id, "!!document.getElementById('box')"));
@@ -43,22 +43,23 @@ run(async () => {
     await inPage('telegram', "window.dispatchEvent(new Event('focus'))");
     assert.equal(await inPage('telegram', 'window.idle'), true);
   });
-  await step('the cards show unread chats and who still has to sign in', async () => {
-    await until('cards', async () => (await cards()).join() === 'WhatsApp||2 unread chats|No messages since opening,Telegram||Not signed in|Open it to sign in');
-    assert.deepEqual(await texts('#summary'), ['2 chats with unread messages']);
+  await step('the columns show unread chats and who still has to sign in', async () => {
+    await until('columns', async () => (await columns()).join() === 'WhatsApp|2 unread|Open it to see what is unread. New messages show here.|Open,Telegram|Not signed in|Sign in to see your messages here.|Sign in');
+    assert.deepEqual(await texts('#summary'), ['2 unread']);
     await inPage('telegram', 'window.showChats()');
-    await until('signed in', async () => (await cards())[1] === 'Telegram||Nothing new|No messages since opening');
+    await until('signed in', async () => (await columns())[1] === 'Telegram|Nothing unread|New messages show here.|');
     await notify('telegram', 'Early', 'Before any number');
   });
-  await step('new messages from both apps are listed, newest first, as plain text', async () => {
+  await step('new messages are listed below their app, newest first, as plain text', async () => {
     await notify('whatsapp', 'Sara', 'See you at seven');
     await notify('telegram', 'سالم', 'نلتقي غدا');
     await notify('whatsapp', '<b>Omar</b>', '<img src=x onerror="document.title=1">');
     await until('list', async () => (await rows()).length === 4);
-    assert.deepEqual(await rows(), ['WhatsApp|<b>Omar</b>|<img src=x onerror="document.title=1">', 'Telegram|سالم|نلتقي غدا', 'WhatsApp|Sara|See you at seven', 'Telegram|Early|Before any number']);
-    assert.equal(await inShell("document.querySelectorAll('#messages b b, #messages .private img').length"), 0);
+    assert.deepEqual(await rows(), ['WhatsApp|<b>Omar</b>|<img src=x onerror="document.title=1">', 'WhatsApp|Sara|See you at seven', 'Telegram|سالم|نلتقي غدا', 'Telegram|Early|Before any number']);
+    assert.equal(await inShell("document.querySelectorAll('#columns .rows b b, #columns .private img').length"), 0);
     assert.equal(await inShell('document.title'), 'Hushpane');
-    assert.match((await cards())[0], /Last message \d\d:\d\d$/);
+    assert.equal(await inShell("[...document.querySelectorAll('#columns .rows time')].every((time) => /^\\d\\d:\\d\\d$/.test(time.textContent))"), true);
+    assert.equal(await inShell("[...document.querySelectorAll('#columns .tip')].every((tip) => tip.hidden)"), true);
     await shot('30-home');
   });
   await step('messages sent through a service worker are shown and listed too', async () => {
@@ -75,37 +76,37 @@ run(async () => {
     await until('gone', async () => (await rows()).length === before);
   });
   await step('a page that gives no number shows "New messages", not a wrong number', async () => {
-    await until('no number', async () => (await cards())[1].startsWith('Telegram||New messages|'), 9000);
-    assert.deepEqual(await texts('#summary'), ['You have new messages'], 'no total either');
+    await until('no number', async () => (await columns())[1].startsWith('Telegram|New messages|'), 9000);
+    assert.deepEqual(await texts('#summary'), ['New messages'], 'no total either');
     await inPage('telegram', 'window.setBadge(5)');
-    await until('number', async () => (await cards())[1].startsWith('Telegram||5 unread chats|'));
-    assert.deepEqual(await texts('#summary'), ['7 chats with unread messages']);
+    await until('number', async () => (await columns())[1].startsWith('Telegram|5 unread|'));
+    assert.deepEqual(await texts('#summary'), ['7 unread']);
     assert.deepEqual(await texts('#tabs .count:not([hidden])'), ['2', '5']);
     await inPage('telegram', 'window.setBadge(0)');
-    await until('read', async () => (await cards())[1].startsWith('Telegram||Nothing new|'));
+    await until('read', async () => (await columns())[1].startsWith('Telegram|Nothing unread|'));
     await inPage('telegram', 'window.setBadge(1)');
   });
   await step('WhatsApp\'s number is read in Arabic too, and does not jump during a call', async () => {
     const title = (text) => inPage('whatsapp', `document.title = ${JSON.stringify(text)}; 0`);
-    const count = async () => (await cards())[0].split('|')[2];
-    for (const [text, wanted] of [['(٣) واتساب', '3 unread chats'], ['\u200f(١٢) واتساب', '12 unread chats'], ['(1,204) WhatsApp – Chats (7)', '1204 unread chats'], ['(4) WhatsApp', '4 unread chats']]) {
+    const count = async () => (await columns())[0].split('|')[1];
+    for (const [text, wanted] of [['(٣) واتساب', '3 unread'], ['\u200f(١٢) واتساب', '12 unread'], ['(1,204) WhatsApp – Chats (7)', '1204 unread'], ['(4) WhatsApp', '4 unread']]) {
       await title(text);
       await until(text, async () => (await count()) === wanted);
     }
     await title('Incoming voice call from Sara (2)');
     await sleep(1800);
-    assert.equal(await count(), '4 unread chats');
+    assert.equal(await count(), '4 unread');
     await title('WhatsApp');
-    await until('read', async () => (await count()) === 'Nothing new', 2500);
+    await until('read', async () => (await count()) === 'Nothing unread', 2500);
     await title('(2) WhatsApp');
-    await until('back', async () => (await count()) === '2 unread chats');
+    await until('back', async () => (await count()) === '2 unread');
   });
-  const blurred = () => inShell("[...document.querySelectorAll('#messages button')].map((row) => [...row.querySelectorAll('.private')].every((el) => getComputedStyle(el).filter.includes('blur')))");
+  const blurred = () => inShell("[...document.querySelectorAll('#columns .rows button')].map((row) => [...row.querySelectorAll('.private')].every((el) => getComputedStyle(el).filter.includes('blur')))");
   await step('the blur covers names and messages on Home, and pointing clears only one', async () => {
     setScreens(true);
-    whats.win.webContents.sendInputEvent({ type: 'mouseMove', x: 700, y: 60 });
+    whats.win.webContents.sendInputEvent({ type: 'mouseMove', x: 700, y: 75 });
     await until('all blurred', async () => (await blurred()).join() === 'true,true,true,true');
-    const spot = await inShell("(() => { const r = document.querySelectorAll('#messages button')[1].getBoundingClientRect(); return { x: Math.round(r.x + 400), y: Math.round(r.y + 25) }; })()");
+    const spot = await inShell("(() => { const r = document.querySelectorAll('#columns .rows button')[1].getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + 25) }; })()");
     whats.win.webContents.sendInputEvent({ type: 'mouseMove', ...spot });
     await until('one clear', async () => (await blurred()).join() === 'true,false,true,true');
     await shot('31-home-blurred');
@@ -115,12 +116,12 @@ run(async () => {
     setScreens(false);
     await until('clear', async () => !(await blurred()).includes(true));
   });
-  await step('clicking a message or a card opens its account', async () => {
-    await inShell("[...document.querySelectorAll('#messages button')].find((row) => row.textContent.includes('سالم')).click()");
+  await step('clicking a message or the head of a column opens its account', async () => {
+    await inShell("[...document.querySelectorAll('#columns .rows button')].find((row) => row.textContent.includes('سالم')).click()");
     await until('Telegram', () => whats.current === 'telegram' && chats.telegram.view.getVisible());
     assert.deepEqual(await inShell('window.lockApp.get().then((state) => state.messages)'), [], 'messages are only given to Home');
     await show('home');
-    await inShell("document.querySelector('#cards [data-id=whatsapp]').click()");
+    await inShell("document.querySelector('#columns [data-id=whatsapp]').click()");
     await until('WhatsApp', () => whats.current === 'whatsapp' && chats.whatsapp.view.getVisible());
   });
   await step('locking hides Home and its messages, and unlocking brings them back', async () => {

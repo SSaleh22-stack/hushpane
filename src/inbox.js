@@ -1,24 +1,24 @@
 'use strict';
-// The newest messages, for the Home page. They are kept in memory only: nothing here
-// is ever written to disk, and closing the app forgets them.
+// The newest messages from the chat apps, for the Home page. They are kept in memory only:
+// nothing here is ever written to disk, and closing the app forgets them.
 
-const MOST = 50;
+const MOST = 30; // of each account, so a busy one does not push the others out
 const MAX_TEXT = 200;
 
 const clean = (text) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : '');
 
 class Inbox {
-  #messages = [];
+  #messages = []; // newest first
   #count = 0;
 
   get messages() { return this.#messages; }
 
-  // email: its id, for a message that is an email.
-  add(account, from, text, at = Date.now(), email = undefined) {
-    const message = { id: String(this.#count += 1), account, from: clean(from), text: clean(text), at, email };
+  add(account, from, text, at = Date.now()) {
+    const message = { id: String(this.#count += 1), account, from: clean(from), text: clean(text), at };
     if (!message.from && !message.text) return;
-    // An email is found up to a minute after it came in.
-    this.#messages = [message, ...this.#messages].sort((a, b) => b.at - a.at).slice(0, MOST);
+    const own = this.#messages.filter((one) => one.account === account);
+    const old = new Set(own.slice(MOST - 1));
+    this.#messages = [message, ...this.#messages.filter((one) => !old.has(one))];
   }
 
   lastAt(account) { return this.#messages.find((message) => message.account === account)?.at ?? 0; }

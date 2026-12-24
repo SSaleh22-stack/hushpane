@@ -93,6 +93,7 @@ class Notification extends EventEmitter {
 
 const handlers = new Map();
 const opened = []; // addresses for the normal browser
+const programs = []; // files that were opened in their program
 const links = new Map(); // shortcuts in Windows, by their file
 const schemes = [];
 const theme = events({ shouldUseDarkColors: false });
@@ -117,10 +118,10 @@ const electron = {
   },
   screen: events({ getAllDisplays: () => [{}] }),
   session: { fromPartition },
-  shell: { openExternal: async (url) => { opened.push(url); }, readShortcutLink: (link) => { if (!links.has(link)) throw new Error('None'); return links.get(link); }, writeShortcutLink: (link, more) => { links.set(link, more); return true; } },
+  shell: { openExternal: async (url) => { opened.push(url); }, openPath: async (file) => { programs.push(file); return ''; }, showItemInFolder: () => {}, readShortcutLink: (link) => { if (!links.has(link)) throw new Error('None'); return links.get(link); }, writeShortcutLink: (link, more) => { links.set(link, more); return true; } },
 };
 
 const place = require.resolve('electron');
 require.cache[place] = { id: place, filename: place, loaded: true, exports: electron };
 
-module.exports = { electron, folder, fromPartition, handlers, links, notifications, opened, schemes, views };
+module.exports = { electron, folder, fromPartition, handlers, links, notifications, opened, programs, schemes, views };

@@ -45,8 +45,8 @@ function readFrom(value) {
 const headerOf = (part, name) => String(part.headers?.find((one) => one.name?.toLowerCase() === name)?.value ?? '');
 const charsetOf = (part) => /charset\s*=\s*"?([\w.:-]{1,40})/i.exec(headerOf(part, 'content-type'))?.[1] ?? '';
 
-// Returns { shown, files, pictures }: the parts with text, the names of the files, and the
-// pictures that the text can show, by their content ID.
+// Returns { shown, files, pictures }: the parts with text, the files, and the pictures that
+// the text can show, by their content ID.
 function sort(part, deep = 0) {
   const result = { shown: [], files: [], pictures: new Map() };
   if (deep > MOST_DEEP) return result;
@@ -69,18 +69,21 @@ function sort(part, deep = 0) {
   const id = /<?([^<>\s]+)>?/.exec(headerOf(part, 'content-id'))?.[1];
   if (/^image\/(?:png|jpe?g|gif|webp|bmp)$/.test(type) && id) result.pictures.set(id, { part, type, name, attached });
   else if (['text/html', 'text/plain'].includes(type) && !name && !attached) result.shown.push({ kind: type === 'text/html' ? 'html' : 'text', part });
-  else if (name) result.files.push(name);
-  else if (type === 'message/rfc822') result.files.push('Attached email');
+  else if (name) result.files.push(fileOf(name, part));
+  else if (type === 'message/rfc822') result.files.push(fileOf('Attached email.eml', part));
   return result;
 }
 
-const bytesOf = (data) => Buffer.from(data, 'base64url');
+// here: Google can give its content.
+const fileOf = (name, part) => ({ name, size: Number(part.body?.size) || 0, here: Boolean(part.body?.data || part.body?.attachmentId), part });
 
 // content: fetches a big part that Google did not send along.
-// Returns { texts, files, pictures }: ready to make a page of.
+const contentOf = async ({ body }, content) => Buffer.from(body?.data ?? (body?.attachmentId ? await content(body.attachmentId) : ''), 'base64url');
+
+// Returns { texts, files, pictures }: ready to make a page of. The files are not loaded yet.
 async function readEmail(payload, content) {
   const { shown, files, pictures } = sort(payload);
-  const load = async ({ body }) => bytesOf(body?.data ?? (body?.attachmentId ? await content(body.attachmentId) : ''));
+  const load = (part) => contentOf(part, content);
   const texts = [];
   for (const { kind, part } of shown) texts.push({ kind, source: decode(await load(part), charsetOf(part)).slice(0, MOST_TEXT) });
 
@@ -92,7 +95,7 @@ async function readEmail(payload, content) {
     if (wanted.has(id) && found.size < MOST_PICTURES && bytes + size <= MOST_BYTES) {
       bytes += size;
       found.set(id, `data:${type};base64,${(await load(part)).toString('base64')}`);
-    } else if (name) files.push(name);
+    } else if (name) files.push(fileOf(name, part));
   }
   return { texts, files, pictures: found };
 }
@@ -149,4 +152,4 @@ const rulesFor = ({ far = false } = {}) => ({
   'Cache-Control': 'no-store',
 });
 
-module.exports = { cleanLine, pageOf, readEmail, readFrom, rulesFor };
+module.exports = { cleanLine, contentOf, pageOf, readEmail, readFrom, rulesFor };

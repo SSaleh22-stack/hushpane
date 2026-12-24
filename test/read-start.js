@@ -15,7 +15,7 @@ module.exports = async (keys) => {
   const isDrawn = (chat) => Promise.race([pageOf(chat)('new Promise((resolve) => requestAnimationFrame(() => resolve(true)))'), sleep(300).then(() => false)]);
   const visible = () => inShell("['read-about', 'read-warning', 'read-left', 'read-note', 'read-cancel', 'read-start', 'read-stop', 'read-done'].filter((id) => document.getElementById(id).getClientRects().length).join()");
   const lefts = () => inShell("[...document.querySelectorAll('#read-left p')].map((line) => line.textContent)");
-  const cardButtons = () => inShell("[...document.querySelectorAll('#cards .read')].map((button) => !button.hidden)");
+  const readButtons = () => inShell("[...document.querySelectorAll('#columns .read')].map((button) => !button.hidden)");
   const marked = async (inPage) => (await inPage('window.marked')).map(({ key }) => key);
   // Gives the pages unread chats, and waits until Home knows about them.
   const give = async (forWhatsApp, forTelegram, numbers) => {
@@ -41,5 +41,5 @@ module.exports = async (keys) => {
 
   return { whats, inShell, inWhatsApp, inTelegram, isDrawn, telegram, shown, press,
     show, submit, setScreens, shot, text, rows, ticks, isOpen, visible, lefts,
-    cardButtons, marked, give, ask, finish, close };
+    readButtons, marked, give, ask, finish, close };
 };

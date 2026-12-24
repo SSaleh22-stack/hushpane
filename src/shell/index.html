@@ -8,20 +8,24 @@
 </head>
 <body>
   <div class="bar">
-    <svg class="logo" width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-dasharray="0 4" aria-hidden="true"><path d="M8 1H4a3 3 0 0 0-3 3v5a3 3 0 0 0 3 3v3.5L8 12z" fill="currentColor" stroke="none"/><path d="M10.5 2.5v8.1" stroke-width="3"/><path d="M14.2 2.5v8.1" stroke-width="2"/></svg>
-    <span class="name">Hushpane</span>
-    <span class="tabs" id="tabs" role="group" aria-label="Home and accounts" hidden>
+    <span class="side">
+      <svg class="logo" width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-dasharray="0 4" aria-hidden="true"><path d="M8 1H4a3 3 0 0 0-3 3v5a3 3 0 0 0 3 3v3.5L8 12z" fill="currentColor" stroke="none"/><path d="M10.5 2.5v8.1" stroke-width="3"/><path d="M14.2 2.5v8.1" stroke-width="2"/></svg>
+      <span class="name">Hushpane</span>
+      <span class="chip" id="status" role="status" hidden>Blur on<span id="reason"></span></span>
+    </span>
+    <span class="group" id="tabs" role="group" aria-label="Home and accounts" hidden>
       <button type="button" data-id="home" title="Home">
-        <svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2 7.6 8.5 2 15 7.6V15h-4.5v-4.5h-4V15H2z"/></svg>
+        <svg class="sign" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 9l7-6 7 6v8h-5v-5H8v5H3z"/></svg>
         <span class="label">Home</span>
       </button>
     </span>
-    <span class="chip" id="status" role="status" hidden>Blur on<span id="reason"></span></span>
     <span class="actions" id="actions" hidden>
-      <button type="button" class="outline small" id="blur"></button>
       <button type="button" class="small" id="update-ready" hidden>Update ready</button>
-      <button type="button" class="text" id="open-settings">Settings</button>
-      <button type="button" class="outline small" id="lock">Lock now</button>
+      <span class="group">
+        <button type="button" id="blur"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l14 14M8.2 4.7A8.6 8.6 0 0 1 10 4.5c4.6 0 7.2 5.5 7.2 5.5a13 13 0 0 1-2 2.8M5.3 6.4A12.8 12.8 0 0 0 2.8 10S5.4 15.5 10 15.5c1.2 0 2.3-.4 3.2-.9M8.3 8.4a2.3 2.3 0 0 0 3.2 3.2"/></svg><span class="unseen"></span></button>
+        <button type="button" id="open-settings" title="Settings"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 4.5 8.7 2.4 11.3 2.4 11.5 4.5 12.8 5 14.4 3.7 16.3 5.6 15 7.2 15.5 8.5 17.6 8.7 17.6 11.3 15.5 11.5 15 12.8 16.3 14.4 14.4 16.3 12.8 15 11.5 15.5 11.3 17.6 8.7 17.6 8.5 15.5 7.2 15 5.6 16.3 3.7 14.4 5 12.8 4.5 11.5 2.4 11.3 2.4 8.7 4.5 8.5 5 7.2 3.7 5.6 5.6 3.7 7.2 5z"/><circle cx="10" cy="10" r="2.3"/></svg><span class="unseen">Settings</span></button>
+        <button type="button" id="lock" title="Lock now"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 9h10.8v7.6H4.6zM7 9V6.4a3 3 0 0 1 6 0V9"/></svg><span class="unseen">Lock now</span></button>
+      </span>
     </span>
   </div>
 
@@ -65,52 +69,47 @@
 
     <div id="home" tabindex="-1" hidden>
       <div class="top">
-        <div>
-          <h1 id="summary"></h1>
-          <p>You appear offline in every account while Home is open.</p>
-        </div>
-        <span class="buttons">
-          <button type="button" class="outline" id="read-all">Mark all as read</button>
-          <button type="button" class="outline" id="open-send">Send to several chats</button>
-        </span>
+        <h1 id="summary"></h1>
+        <button type="button" class="flat" id="read-all"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10.6l3.4 3.6L12 6.4M9.4 13.4l.9.8 7.1-7.8"/></svg>Mark all as read</button>
+        <button type="button" class="flat" id="open-send"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.4h8M4 10h5M4 14.6h3M11.4 16.6l5.8-5.8M12.8 10.4h4.6V15"/></svg>Send to several chats</button>
       </div>
-      <div class="accounts" id="cards"></div>
-      <h2>Latest messages</h2>
-      <p id="no-messages">New messages appear here while the app is open.</p>
-      <div class="messages" id="messages"></div>
+      <div class="columns" id="columns"></div>
     </div>
 
     <div id="mail" tabindex="-1" hidden>
-      <div class="head">
-        <h1>Inbox</h1>
-        <span class="segment" id="mail-filter" role="radiogroup" aria-label="Account"></span>
-        <span id="mail-count" role="status"></span>
-        <button type="button" class="outline" id="mark-mail-open">Mark all as read</button>
-      </div>
-      <div class="notes" id="mail-notes"></div>
-      <p class="error" id="mail-error" role="alert"></p>
-      <div class="mails">
-        <section class="list" aria-label="Emails">
-          <div id="emails"></div>
-          <button type="button" class="outline" id="older">Show older emails</button>
-          <p id="emails-note"></p>
-        </section>
-        <article>
-          <p id="email-none">Choose an email to read it here.</p>
-          <div id="email-open" hidden>
-            <h2><span class="private" id="email-subject" dir="auto"></span></h2>
-            <div class="sender">
-              <p><span class="private"><b id="email-from" dir="auto"></b> <span id="email-address" dir="ltr"></span></span> <span id="email-when"></span></p>
-              <span class="buttons">
-                <button type="button" class="outline" id="email-unread"></button>
-                <button type="button" id="email-gmail">Open in Gmail</button>
-              </span>
-            </div>
-            <div class="bare" id="email-pictures"><p>Pictures are hidden, so the sender cannot see that you opened this.</p><button type="button" class="outline" id="email-show">Show pictures</button></div>
-            <p class="fine private" id="email-files" dir="auto"></p>
-            <p id="email-problem" role="status"></p>
-            <div id="email-body"></div>
+      <div id="mail-filter" role="radiogroup" aria-label="Inbox"></div>
+      <div class="sheet">
+        <div class="notes" id="mail-notes"></div>
+        <p class="error" id="mail-error" role="alert"></p>
+        <section id="email-list" aria-label="Emails">
+          <div class="tools">
+            <button type="button" class="tool" id="mail-look" title="Look for new emails" aria-label="Look for new emails"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3L16.2 7.6M16.2 3.8v3.8h-3.8"/></svg></button>
+            <button type="button" class="tool" id="mark-mail-open"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l7-4.8L17 8v8.2H3z"/><path d="M3.3 8.3L10 12.6l6.7-4.3"/></svg><span></span></button>
+            <span id="mail-count" role="status"></span>
           </div>
+          <div id="mail-tabs" role="tablist" aria-label="Tabs of the inbox"></div>
+          <div id="email-rows" role="tabpanel">
+            <div id="emails"></div>
+            <button type="button" class="outline" id="older">Show older emails</button>
+            <p id="emails-note"></p>
+          </div>
+        </section>
+        <article id="email-open" tabindex="-1" aria-labelledby="email-subject" hidden>
+          <div class="tools">
+            <button type="button" class="tool" id="email-back" title="Back to the list" aria-label="Back to the list"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 10h-13M9 4.5L3.5 10 9 15.5"/></svg></button>
+            <button type="button" class="tool" id="email-unread"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h14v11H3z"/><path d="M3.3 5l6.7 5.5L16.7 5"/></svg><span></span></button>
+            <button type="button" class="tool" id="email-gmail"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 4H4v12h12v-4.5M11.5 3.5h5v5M16.3 3.7L9.5 10.5"/></svg><span>Open in Gmail</span></button>
+          </div>
+          <h2><span class="private" id="email-subject" dir="auto"></span> <small id="email-tab"></small></h2>
+          <div class="sender">
+            <span class="private"><i class="face" id="email-face" aria-hidden="true"></i></span>
+            <p><span class="private"><b id="email-from" dir="auto"></b> <span id="email-address" dir="ltr"></span></span><small id="email-to"></small></p>
+            <time id="email-when"></time>
+          </div>
+          <div class="bare" id="email-pictures"><p>Pictures are hidden, so the sender cannot see that you opened this.</p><button type="button" class="outline" id="email-show">Show pictures</button></div>
+          <div id="email-files" role="group" aria-label="Files"></div>
+          <p id="email-problem" role="status"></p>
+          <div id="email-body"></div>
         </article>
       </div>
     </div>
@@ -425,14 +424,30 @@
     </div>
   </dialog>
 
-  <template id="mail-account"><label><input type="radio" name="mail-account"><span></span></label></template>
+  <template id="mail-account"><label><input type="radio" name="mail-account"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5h14v13H3zM3 11.5h4a3 3 0 0 0 6 0h4"/></svg><i class="face" aria-hidden="true"></i><span></span><small></small></label></template>
+  <template id="mail-tab"><button type="button" role="tab"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg><span></span><small></small></button></template>
   <template id="mail-note"><div><p><b></b> <span></span></p><button type="button" class="outline"></button></div></template>
-  <template id="email-row"><button type="button"><span class="state"></span><span class="who"><b class="private" dir="auto"></b><time></time></span><span class="about"><span class="subject private" dir="auto"></span><small></small></span></button></template>
-  <template id="tab"><button type="button"><img width="18" height="18" alt=""><span class="label"></span><span class="count" hidden></span></button></template>
-  <template id="card"><div><button type="button" class="open"><span class="who"><img width="22" height="22" alt=""><b></b><small></small></span><strong></strong><small class="when"></small></button><button type="button" class="outline read" hidden>Mark as read</button></div></template>
+  <template id="email-file">
+    <div class="file">
+      <button type="button" class="use"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h6.5L15 6v11.5H5zM11.3 2.7v3.5h3.5"/></svg><span><b class="private" dir="auto"><span></span><span></span></b><small></small></span></button>
+      <button type="button" class="keep"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg></button>
+    </div>
+  </template>
+  <template id="email-row"><button type="button"><span class="state"></span><b class="private" dir="auto"></b><small></small><span class="private about" dir="auto"><span class="subject"></span><span class="dash"> – </span><bdi class="start"></bdi></span><time></time></button></template>
+  <template id="tab"><button type="button"><svg class="sign" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path/></svg><span class="label"></span><span class="count" hidden></span></button></template>
+  <template id="column">
+    <section class="column">
+      <header>
+        <button type="button" class="open"><i><svg class="sign" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path/></svg></i><span><b></b><small></small></span></button>
+        <button type="button" class="read" title="Mark as read"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10.6l3.4 3.6L12 6.4M9.4 13.4l.9.8 7.1-7.8"/></svg></button>
+      </header>
+      <div class="tip"><p></p><button type="button" class="outline"></button></div>
+      <div class="rows"></div>
+    </section>
+  </template>
   <template id="read-account"><label><input type="checkbox"><img width="22" height="22" alt=""><span><b></b> <small></small></span><small class="far"></small></label></template>
   <template id="left"><p class="warning"><b class="private" dir="auto"></b><span></span></p></template>
-  <template id="message"><button type="button"><img width="20" height="20" alt=""><span class="account"></span><b class="private" dir="auto"></b><span class="text"><span class="private" dir="auto"></span></span><time></time></button></template>
+  <template id="message"><button type="button"><span class="text"><b class="private" dir="auto"></b><span class="private" dir="auto"></span></span><span class="when"><time></time><small></small></span></button></template>
   <template id="account"><div><img width="22" height="22" alt=""><input type="text" maxlength="20" autocomplete="off"><button type="button" class="plain-danger">Remove</button></div></template>
   <template id="loud-account"><label class="option"><img width="22" height="22" alt=""><span><b></b> <small></small></span><input type="checkbox"></label></template>
   <template id="update-note"><li></li></template>

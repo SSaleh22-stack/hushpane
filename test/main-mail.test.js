@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { FakeGoogle } = require('./fake-google');
-const { folder, fromPartition, handlers, links, notifications, opened, schemes, views } = require('./fake-electron');
+const { folder, fromPartition, handlers, links, notifications, opened, programs, schemes, views } = require('./fake-electron');
 
 const PASSWORD = 'sample-pass-1';
 const SHELL = pathToFileURL(path.join(__dirname, '..', 'src', 'shell', 'index.html')).href;
@@ -107,7 +107,7 @@ test('an email opens in a page that can do nothing', async () => {
   assert.equal(view.visible, true);
   assert.deepEqual(view.bounds, { x: 450, y: 200, width: 700, height: 600 }, 'never outside the window');
   await call('place-mail', { x: 0, y: 0, width: 700, height: 100 });
-  assert.equal(view.bounds.y, 44, 'never over the bar');
+  assert.equal(view.bounds.y, 64, 'never over the bar');
   await call('place-mail', null);
   assert.equal(view.visible, false);
   await call('place-mail', { x: 450, y: 200, width: 700, height: 500 });
@@ -156,6 +156,24 @@ test('pictures come only after a click, and leave nothing behind', async () => {
   assert.equal(ask('https://shop.example/x.png', 'image'), false);
 });
 
+test('a file opens only from the open email, and its copy is gone after a reset or the end', async () => {
+  google.add('two@example.com', { id: 'b9', from: 'Rami <rami@example.com>', subject: 'Slides', at: NOW - 4 * MINUTE, unread: false, big: { f1: Buffer.from('slides').toString('base64url') },
+    payload: { mimeType: 'multipart/mixed', parts: [{ mimeType: 'application/pdf', filename: 'Slides.pdf', headers: [], body: { attachmentId: 'f1', size: 6 } }] } });
+  await look();
+  await until(async () => (await state()).mailbox.emails.some(({ email }) => email === 'b9'), 'the email');
+  await call('open-email', 'gmail-2', 'b9');
+  assert.deepEqual((await state()).mailbox.open.files, [{ name: 'Slides', end: '.pdf', size: '6 bytes', here: true, opens: true, loading: false, saved: false }]);
+  assert.deepEqual(await call('use-file', 0), {});
+  assert.equal(programs.length, 1);
+  assert.ok(programs[0].startsWith(path.join(folder, 'hushpane-mail')) && fs.existsSync(programs[0]));
+  await call('show', 'home');
+  assert.equal(await call('use-file', 0), undefined, 'not from another place');
+  require('electron').app.emit('will-quit');
+  assert.equal(fs.existsSync(programs[0]), false);
+  await call('show', 'mail');
+  await call('open-email', 'gmail', 'a1');
+});
+
 test('the blur also covers the open email, and notifications then hide the names', async () => {
   const html = async () => (await fromPartition('mail-page').schemes['hushpane-mail']().text());
   assert.ok((await html()).includes('filter: blur'), 'on, as long as the app does not know which screens there are');
@@ -181,9 +199,21 @@ test('the blur also covers the open email, and notifications then hide the names
   await call('blur', false);
   await call('show', 'home');
   assert.equal(page(), undefined, 'leaving Mail closes the email');
-  assert.deepEqual((await state()).messages.slice(0, 3).map(({ from, account, email }) => [from, account, email]), [['Ads', 'gmail', 'a5'], ['Lina', 'gmail', 'a4'], ['Lina', 'gmail', 'a3']]);
+  assert.deepEqual((await state()).messages.slice(0, 2).map(({ from, account, email }) => [from, account, email]), [['Lina', 'gmail', 'a4'], ['Lina', 'gmail', 'a3']], 'no promotions');
   await call('show-email', 'gmail', 'a4');
   assert.equal((await state()).mailbox.open.subject, 'Lunch');
+  await call('close-email');
+  assert.equal((await state()).mailbox.open, null);
+  assert.equal(page(), undefined);
+  for (const back of [['choose-mail', null], ['show', 'mail']]) {
+    await call('open-email', 'gmail', 'a4');
+    assert.equal((await state()).mailbox.open.subject, 'Lunch');
+    await call(...back);
+    assert.equal((await state()).mailbox.open, null, back[0]);
+  }
+  await call('open-mail-tab', 'promotions');
+  await until(async () => (await state()).mailbox.emails.some(({ subject }) => subject === 'Buy'), 'the promotions');
+  await call('open-mail-tab', 'primary');
 });
 
 test('a quiet account shows no notification', async () => {
@@ -251,7 +281,7 @@ test('marking as read: from Home it is one place, and on the Mail screen it foll
   await until(async () => (await state()).reading?.done, 'the end');
   const { steps } = (await state()).reading;
   assert.deepEqual(steps.map(({ id, state: how, left }) => [id, how, left]), [['mail', 'done', []]]);
-  assert.equal(google.unread('one@example.com'), 0);
+  assert.equal(google.unread('one@example.com'), 1, 'only the promotion');
   await call('close-read');
   assert.match((await call('mark-read', ['mail'])).error, /no unread/);
 });

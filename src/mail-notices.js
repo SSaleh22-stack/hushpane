@@ -1,5 +1,5 @@
 'use strict';
-// Windows notifications for new emails. Only those in Gmail's Primary tab get one.
+// Windows notifications for new emails, which are only those in Gmail's Primary tab.
 
 const MOST = 3; // for one account at a time; more become one notification
 const MOST_LIVE = 50;
@@ -17,12 +17,10 @@ class MailNotices {
 
   // id: the account. hidden: no names and no text. account: its name, when there is more than one.
   tell(emails, { id, hidden, account }) {
-    const loud = emails.filter(({ primary }) => primary);
-    if (!loud.length) return;
     const about = { id, hidden };
-    if (hidden) this.#show('Mail', loud.length === 1 ? 'New email' : `${loud.length} new emails`, loud.length === 1 ? loud[0] : null, about);
-    else if (loud.length > MOST) this.#show(account ? `Mail (${account})` : 'Mail', `${loud.length} new emails`, null, about);
-    else for (const email of loud) this.#show(account ? `${email.from} (${account})` : email.from, email.subject || 'No subject', email, about);
+    if (hidden) this.#show('Mail', emails.length === 1 ? 'New email' : `${emails.length} new emails`, emails.length === 1 ? emails[0] : null, about);
+    else if (emails.length > MOST) this.#show(account ? `Mail (${account})` : 'Mail', `${emails.length} new emails`, null, about);
+    else for (const email of emails) this.#show(account ? `${email.from} (${account})` : email.from, email.subject || 'No subject', email, about);
   }
 
   #show(title, body, email, about) {

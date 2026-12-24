@@ -19,6 +19,7 @@ class FakeGoogle {
   scope = SCOPE; // what the user allows
   trouble = null; // (path) => { status, body }, to answer with a problem
   hold = null; // (path) => a promise to wait for before answering
+  late = null; // the id of an email that is not in the list of its tab yet
   seconds = 3600; // how long an access token is good for
   #server = null;
 
@@ -41,13 +42,14 @@ class FakeGoogle {
 
   // --- What the tests do ---------------------------------------------------------------
 
-  // email: { from, subject, at, unread, labels, payload }
+  // email: { from, subject, at, unread, labels, payload, snippet, big }. big: what Google only
+  // gives when it is asked for, by its ID.
   add(address, email) {
     if (!this.accounts.has(address)) this.accounts.set(address, { emails: [], moment: 1000, history: [] });
     const account = this.accounts.get(address);
     const id = email.id ?? crypto.randomBytes(8).toString('hex');
     account.emails.push({
-      id, threadId: `t${id}`, internalDate: String(email.at), labelIds: ['INBOX', ...(email.unread === false ? [] : ['UNREAD']), ...(email.labels ?? ['CATEGORY_PERSONAL'])],
+      id, threadId: `t${id}`, internalDate: String(email.at), ...(email.snippet && { snippet: email.snippet }), ...(email.big && { big: email.big }), labelIds: ['INBOX', ...(email.unread === false ? [] : ['UNREAD']), ...(email.labels ?? ['CATEGORY_PERSONAL'])],
       payload: { mimeType: 'text/plain', body: { data: b64(email.text ?? 'Hello') }, ...email.payload, headers: [{ name: 'From', value: email.from }, { name: 'Subject', value: email.subject ?? '' }, ...(email.payload?.headers ?? [])] },
     });
     this.#changed(account);
@@ -140,7 +142,6 @@ class FakeGoogle {
     const address = [...this.accounts].find(([, one]) => one === account)[0];
     const newest = [...account.emails].sort((a, b) => b.internalDate - a.internalDate);
     if (path === 'profile') return send(200, { emailAddress: address, historyId: String(account.moment) });
-    if (path === 'labels/INBOX') return send(200, { messagesUnread: newest.filter(({ labelIds }) => labelIds.includes('INBOX') && labelIds.includes('UNREAD')).length });
     if (path === 'history') {
       const since = Number(query.get('startHistoryId'));
       if (since < (account.oldest ?? 0)) return send(404, { error: { code: 404 } });
@@ -150,7 +151,8 @@ class FakeGoogle {
     if (path === 'messages') {
       const most = Number(query.get('maxResults'));
       const from = Number(query.get('pageToken') ?? 0);
-      const found = newest.filter(({ labelIds }) => query.getAll('labelIds').every((label) => labelIds.includes(label)));
+      const found = newest.filter(({ id, labelIds }) => query.getAll('labelIds').every((label) => labelIds.includes(label))
+        && !(id === this.late && query.getAll('labelIds').some((label) => label.startsWith('CATEGORY_'))));
       return send(200, {
         ...(found.length && { messages: found.slice(from, from + most).map(({ id, threadId }) => ({ id, threadId })) }),
         ...(found.length > from + most && { nextPageToken: String(from + most) }),
@@ -168,7 +170,7 @@ class FakeGoogle {
     const email = account.emails.find((one) => one.id === id);
     if (!email) return send(404, { error: { code: 404 } });
     if (part) return send(200, { data: email.big?.[part] ?? '' });
-    if (query.get('format') !== 'metadata') return send(200, email);
+    if (query.get('format') !== 'metadata') return send(200, { ...email, big: undefined });
     const names = query.getAll('metadataHeaders').map((name) => name.toLowerCase());
     return send(200, { ...email, payload: { headers: email.payload.headers.filter(({ name }) => names.includes(name.toLowerCase())) } });
   }

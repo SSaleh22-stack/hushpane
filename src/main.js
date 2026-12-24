@@ -20,6 +20,7 @@ const { Files, pathsIn } = require('./files');
 const { ADDRESSES, readClient } = require('./google');
 const { Inbox } = require('./inbox');
 const { Mail } = require('./mail');
+const { DAY, MailFiles } = require('./mail-files');
 const { MailKeys } = require('./mail-keys');
 const { MailNotices } = require('./mail-notices');
 const { MailView, SCHEME } = require('./mail-view');
@@ -42,7 +43,7 @@ const IN_WINDOWS = {
   appId: APP_ID,
   description: 'WhatsApp Web, Telegram Web and Gmail with a lock and a blur',
 };
-const BAR_HEIGHT = 44;
+const BAR_HEIGHT = 64; // also in shell.css
 const QUICK_LOCK_KEYS = (!app.isPackaged && process.env.WHATSLOCK_TEST_KEYS) || 'Control+Alt+L';
 const SHELL_URL = pathToFileURL(path.join(__dirname, 'shell', 'index.html')).href;
 const forTests = (name) => (!app.isPackaged && process.env[name]) || '';
@@ -97,6 +98,7 @@ let updater = null;
 let listed = null; // the chats that a sending screen shows: { account, chats }
 let listing = 0; // counts the lists that were asked for: only the last one is used
 let mail = null;
+let mailFiles = null;
 let mailPlace = null; // where the window has room for the open email
 let clickedEmail = null; // from a notification, while the app is locked
 let wasPrivate = true;
@@ -162,11 +164,11 @@ function accountList() {
   if (phase !== 'open' && phase !== 'settings') return [];
   return store.accounts.filter(({ id }) => isChat(id)).map(({ id, name, quiet = false }) => ({
     id, name, quiet, app: appOf(id), appName: APPS[appOf(id)], full: fullName({ id, name }),
-    lastAt: inbox.lastAt(id), ...chats[id].summary(inbox.lastAt(id)),
+    ...chats[id].summary(inbox.lastAt(id)),
   }));
 }
 
-// Mail is one place for all Gmail accounts, with a button in the bar and a card on Home.
+// Mail is one place for all Gmail accounts, with a button in the bar and a column on Home.
 function mailState() {
   if ((phase !== 'open' && phase !== 'settings') || !mailIds().length) return null;
   const list = store.accounts.filter(({ id }) => !isChat(id)).map(({ id, name, quiet = false }) => ({
@@ -175,7 +177,7 @@ function mailState() {
   const state = ['ready', 'loading', 'failed'].find((one) => list.some((account) => account.state === one)) ?? 'signin';
   return {
     id: MAIL, name: 'Mail', full: 'Mail', app: 'gmail', state, accounts: list,
-    unread: list.reduce((sum, { unread }) => sum + unread, 0), lastAt: Math.max(...list.map(({ lastAt }) => lastAt)),
+    unread: list.reduce((sum, { unread }) => sum + unread, 0), many: list.some(({ many }) => many),
   };
 }
 
@@ -189,7 +191,7 @@ function shellState() {
     mailbox: phase === 'open' && current === MAIL ? mail.view : null,
     canMail: mail.possible,
     connecting: unlocked ? mail.signingIn : null,
-    messages: phase === 'open' && current === HOME ? inbox.messages : [],
+    messages: phase === 'open' && current === HOME ? [...mail.news, ...inbox.messages] : [],
     sending: phase === 'open' && current === SEND ? sender.state : null,
     reading: phase === 'open' && current === HOME ? reader.state : null,
     fileWaiting: files.waiting, // no names: this is also for the lock screen
@@ -297,6 +299,7 @@ function lock() {
   for (const { view } of everyChat()) if (view) view.setVisible(false);
   mailView.show(null);
   mail.closeEmail();
+  mailFiles.clean(DAY);
   mail.cancelConnect(); // only someone who knows the password adds an account
   mail.stopMarking();
   clickedEmail = null;
@@ -319,8 +322,8 @@ function quickLock() {
 
 // Colours that Windows draws itself; the rest is in shell.css.
 const barColors = () => (nativeTheme.shouldUseDarkColors
-  ? { color: '#171d23', symbolColor: '#e7ecf1', height: BAR_HEIGHT - 1 }
-  : { color: '#f7f9fb', symbolColor: '#16212e', height: BAR_HEIGHT - 1 });
+  ? { color: '#0b0f13', symbolColor: '#e7ecf1', height: BAR_HEIGHT }
+  : { color: '#e4e9ee', symbolColor: '#16212e', height: BAR_HEIGHT });
 const pageColor = () => (nativeTheme.shouldUseDarkColors ? '#1c242c' : '#ffffff');
 
 function paint() {
@@ -439,6 +442,7 @@ async function signOutEverywhere() {
   for (const chat of everyChat()) chat.close();
   notices.forget();
   await mail.clear();
+  mailFiles.clean();
   await Promise.all(ALL_IDS.filter(isChat).map((id) => clearSignIn(partitionOf(id))));
 }
 
@@ -558,7 +562,9 @@ function registerIpc() {
     focusContent(); // so typing goes to the chat again
   });
   handle('shell:show', (id) => {
-    if (phase === 'open' && (id === HOME || Object.hasOwn(chats, id) || (id === MAIL && mailIds().length))) bringForward(id);
+    if (phase !== 'open') return;
+    if (id === MAIL) mail.closeEmail(); // a click on Mail goes back to the list
+    if (id === HOME || Object.hasOwn(chats, id) || (id === MAIL && mailIds().length)) bringForward(id);
   });
   // From the list on Home.
   handle('shell:show-email', (account, id) => {
@@ -674,7 +680,6 @@ function registerIpc() {
       return { error: 'Windows did not let the app delete the key of this account. Please try again.' };
     }
     notices.forget(id);
-    inbox.forget(id);
     store.saveAccounts(store.accounts.filter((account) => account.id !== id));
     matchAccounts();
     sync();
@@ -728,10 +733,13 @@ function registerIpc() {
     mailPlace = all.every(Number.isFinite) && room.width > 0 && room.height > 0 ? room : null;
     showMail();
   });
-  onMail('shell:choose-mail', (id) => { mail.choose(id); sync(); });
+  onMail('shell:choose-mail', (id) => { mail.closeEmail(); mail.choose(id); sync(); });
+  onMail('shell:open-mail-tab', (name) => { mail.openTab(name); sync(); });
   onMail('shell:open-email', (account, id) => mail.openEmail(String(account), String(id)));
+  onMail('shell:close-email', () => { mail.closeEmail(); sync(); });
   onMail('shell:show-pictures', () => mail.showPictures());
   onMail('shell:mark-email', async (unread) => ((await mail.markOpen(unread === true)) ? {} : { error: 'Google did not take this change. Please try again.' }));
+  onMail('shell:use-file', (number, keep) => mail.useFile(Number(number), keep === true));
   onMail('shell:open-gmail', () => { openOutside(mail.gmailAddress); });
   onMail('shell:older-mail', () => mail.showOlder().then(() => {}));
   onMail('shell:look-mail', () => { mail.look(true); });
@@ -883,6 +891,13 @@ function start() {
   const test = forTests('WHATSLOCK_TEST_GOOGLE');
   let client = null;
   try { client = readClient(fs.readFileSync(path.join(__dirname, 'google-app.json'), 'utf8')); } catch { /* not in this copy */ }
+  mailFiles = new MailFiles({
+    temp: path.join(app.getPath('temp'), 'hushpane-mail'),
+    downloads: app.getPath('downloads'),
+    openPath: (file) => shell.openPath(file),
+    showItem: (file) => shell.showItemInFolder(file),
+  });
+  mailFiles.clean(); // what was still in use the last time
   mail = new Mail({
     google: {
       client: test ? { id: 'test', secret: '' } : client,
@@ -896,9 +911,9 @@ function start() {
     },
     keys: new MailKeys({ file: data('mail.json'), safe: safeStorage }),
     openBrowser: (url) => shell.openExternal(url),
+    files: mailFiles,
     changed: sync,
     arrived: (id, emails) => {
-      for (const email of emails.toReversed()) inbox.add(id, email.from, email.subject || 'No subject', email.at, email.id);
       const own = store.accounts.find((account) => account.id === id);
       if (own && !own.quiet) notices.tell(emails.map((email) => ({ ...email, account: id })), { id, hidden: isPrivate(), account: hasTwin(store.accounts, id) ? own.name : '' });
     },
@@ -945,6 +960,7 @@ if (app.isPackaged && windows.isInstallerCall(process.argv, IN_WINDOWS)) {
   app.on('will-quit', () => {
     if (screens) screens.stop();
     if (hello) hello.cancel();
+    if (mailFiles) mailFiles.clean();
   });
   app.whenReady().then(start);
 }

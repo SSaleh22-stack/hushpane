@@ -8,17 +8,17 @@ const { run, sleep, step, until } = require('./harness');
 const start = require('./read-start');
 
 run(async () => {
-  const { whats, inShell, inWhatsApp, inTelegram, isDrawn, telegram, press, shot, text, rows, ticks, isOpen, visible, cardButtons, marked, give, ask, finish, close } = await start('Control+Alt+Shift+F6');
+  const { whats, inShell, inWhatsApp, inTelegram, isDrawn, telegram, press, shot, text, rows, ticks, isOpen, visible, readButtons, marked, give, ask, finish, close } = await start('Control+Alt+Shift+F6');
 
   console.log('The question');
   await step('without anything unread there is nothing to press', async () => {
     await give({}, {}, '0,0');
-    assert.deepEqual([await cardButtons(), await inShell("document.getElementById('read-all').disabled")], [[false, false], true]);
+    assert.deepEqual([await readButtons(), await inShell("document.getElementById('read-all').disabled")], [[false, false], true]);
   });
   const MANY = { Sara: 3, Family: 2, Ahmed: 1, 'Ahmed|1': 5, 'Lina 🌸': -1, 'سارة': 12, 'Person 30': 7, Zain: 1 };
   await step('Mark all as read ticks every account and marks nothing before it is confirmed', async () => {
     await give(MANY, { 1: 2, '-2': 0, 4: 6 }, '7,2');
-    assert.deepEqual(await cardButtons(), [true, true]);
+    assert.deepEqual(await readButtons(), [true, true]);
     await shot('70-read-home');
     await ask('#read-all');
     assert.deepEqual([await text('read-title'), await rows(), await ticks()], ['Mark everything as read?', ['WhatsApp|7 unread chats', 'Telegram|2 unread chats'], [true, true]]);
@@ -36,7 +36,7 @@ run(async () => {
 
   console.log('Marking');
   await step('the button on one card marks only that account', async () => {
-    await ask('#cards [data-read="telegram"]');
+    await ask('#columns [data-read="telegram"]');
     assert.deepEqual([await text('read-title'), await ticks()], ['Mark as read?', [false, true]]);
     await shot('72-read-one');
     assert.equal(await isDrawn(telegram), false, 'it has not been opened yet, the hardest case');
