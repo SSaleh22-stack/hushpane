@@ -8,7 +8,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { PasswordStore } = require('../src/password');
 const { addAccount, changeAccount, fullName, hasTwin, readAccounts } = require('../src/accounts');
+const { Files, kindOf, pathsIn, sizeText } = require('../src/files');
 const { Inbox } = require('../src/inbox');
+const { Reader } = require('../src/reader');
 const { Sender, problemWith } = require('../src/sender');
 const { BlurSwitch, applyChoice, decide } = require('../src/screens');
 const { WindowsHello } = require('../src/hello');
@@ -165,7 +167,7 @@ test('settings are kept with the password, and nonsense in the file is ignored',
   const file = tempFile();
   const store = new PasswordStore(file);
   const normal = {
-    theme: 'auto', keepRunning: false, blur: 'auto', strength: 'normal', awayMinutes: 0, hide: true, quickLock: true, hello: false, hideNames: false, dailyCheck: true,
+    theme: 'auto', keepRunning: false, sendToMenu: true, blur: 'auto', strength: 'normal', awayMinutes: 0, hide: true, quickLock: true, hello: false, hideNames: false, dailyCheck: true,
   };
   assert.deepEqual(store.settings, normal);
   await store.set('sample-pass-1');
@@ -302,4 +304,150 @@ test('sending: one after the other, with the pause in between, and every result 
   assert.deepEqual(sender.state.steps.map((step) => step.state), ['sent', 'stopped']);
   sender.clear();
   assert.equal(sender.state, null);
+});
+
+// A page with these unread chats. bad: names that cannot be marked. count: its own number.
+function unreadPage(names, { bad = [], count = () => null, cut = false, calls = [] } = {}) {
+  let left = names;
+  return {
+    calls,
+    wake: async () => { calls.push('wake'); },
+    listUnread: async () => ({ chats: left.map((name) => ({ name, id: null })), cut }),
+    markRead: async ({ name, skip }) => {
+      calls.push(skip ? `${name}+${skip}` : name);
+      if (bad.includes(name) && left.filter((other) => other === name).length > skip) return { problem: 'command' };
+      const at = left.indexOf(name);
+      left = left.filter((_, i) => i !== at);
+      return {};
+    },
+    stopReading: () => { calls.push('stop'); },
+    unreadNow: () => count(left.length),
+  };
+}
+const read = async (accounts, everything = true) => {
+  const reader = new Reader({ changed: () => {}, rest: async () => {} });
+  assert.equal(reader.start({ accounts, everything }), null);
+  await reader.finished;
+  return reader;
+};
+
+test('mark as read: account by account, and all pages are woken up first', async () => {
+  const calls = [];
+  const reader = await read([{ id: 'whatsapp', page: unreadPage(['A', 'B'], { calls, count: (left) => left }) }, { id: 'telegram', page: unreadPage(['C'], { calls }) }]);
+  assert.deepEqual(calls, ['wake', 'wake', 'A', 'B', 'C']);
+  assert.deepEqual(reader.state, {
+    everything: true, stopped: false, done: true,
+    steps: [{ id: 'whatsapp', state: 'done', marked: 2, total: 2, left: [], more: null }, { id: 'telegram', state: 'done', marked: 1, total: 1, left: [], more: null }],
+  });
+  assert.deepEqual([reader.running, reader.account], [false, null]);
+  reader.clear();
+  assert.equal(reader.state, null);
+});
+
+test('mark as read: what does not work is tried twice and then named, twins are passed over', async () => {
+  const page = unreadPage(['A', 'Rami', 'Rami', 'B'], { bad: ['Rami'] });
+  const [step] = (await read([{ id: 'telegram', page }])).state.steps;
+  assert.deepEqual(page.calls, ['wake', 'A', 'Rami', 'Rami+1', 'B', 'Rami', 'Rami+1']);
+  assert.deepEqual([step.left, step.marked, step.total], [['Rami', 'Rami'], 2, 4]);
+});
+
+test('mark as read: it never says that all is read when that is not known', async () => {
+  const of = async (names, options) => (await read([{ id: 'whatsapp', page: unreadPage(names, options) }])).state.steps[0];
+  assert.equal((await of(['A'], { count: () => 2 })).more, 'hidden', 'the page still counts two');
+  assert.equal((await of([], { count: () => null })).more, 'hidden', 'nothing listed, and no number');
+  assert.equal((await of([], { count: () => 0 })).more, null, 'read on the phone in the meantime');
+  assert.equal((await of(['A'], { count: () => 0, cut: true })).more, 'long');
+  const gone = { ...unreadPage(['A']), markRead: async () => { throw new Error('page is gone'); } };
+  const reader = await read([{ id: 'whatsapp', page: gone }, { id: 'telegram', page: unreadPage(['B']) }]);
+  assert.deepEqual(reader.state.steps.map(({ state }) => state), ['failed', 'done']);
+});
+
+test('mark as read: stopping ends it, also while the page is still looking', async () => {
+  const slow = { ...unreadPage(['A']), listUnread: () => new Promise(() => {}) };
+  const reader = new Reader({ changed: () => {} });
+  assert.ok(reader.start({ accounts: [], everything: false }), 'no account');
+  assert.equal(reader.start({ accounts: [{ id: 'whatsapp', page: slow }, { id: 'telegram', page: unreadPage(['B']) }], everything: true }), null);
+  assert.ok(reader.start({ accounts: [{ id: 'telegram', page: slow }], everything: true }), 'only one at a time');
+  await new Promise(setImmediate);
+  assert.equal(reader.account, 'whatsapp');
+  reader.clear();
+  assert.ok(reader.state, 'it cannot be forgotten while it runs');
+  reader.stop();
+  await reader.finished;
+  assert.deepEqual(reader.state.steps.map(({ state }) => state), ['stopped', 'stopped']);
+  assert.deepEqual([slow.calls, reader.state.stopped], [['wake', 'stop'], true]);
+});
+
+// --- Files from Windows
+
+const someFiles = (...names) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'whatslock-unit-'));
+  return names.map((name) => { const file = path.join(folder, name); fs.writeFileSync(file, name); return file; });
+};
+// changed and show are written down in order; opened and added: what the page answers.
+function filesWith({ opened = {}, added = {}, canShow = true } = {}) {
+  const calls = [];
+  const files = new Files({ changed: () => {}, show: (id) => { calls.push(`show ${id}`); return canShow; } });
+  const page = {
+    openChat: async ({ name }) => { calls.push(`open ${name}`); return typeof opened === 'function' ? opened(files) : opened; },
+    addFiles: async ({ name }, paths) => { calls.push(`add ${paths.map((file) => path.basename(file))} to ${name}`); return typeof added === 'function' ? added(files) : added; },
+  };
+  return { files, calls, put: async (chat = { name: 'Omar', twin: false }) => { const error = files.place({ page, account: 'whatsapp', chat }); await files.finished; return error; } };
+}
+
+test('files: only whole paths count among the words the app is started with', () => {
+  assert.deepEqual(pathsIn(['.', '--squirrel-firstrun', 'test/files.js', 'C:\\a b.pdf', '\\\\server\\share\\c.txt', 'C:\\a b.pdf', 7, null]), ['C:\\a b.pdf', '\\\\server\\share\\c.txt']);
+});
+
+test('files: kinds and sizes read like in Windows', () => {
+  assert.deepEqual(['a.PDF', 'b.docx', 'c.jpeg', 'd.mp4', 'e.dwg', 'noend', 'f.verylongend'].map(kindOf), ['PDF', 'Word document', 'Photo', 'Video', 'DWG file', 'File', 'File']);
+  assert.deepEqual([0, 1, 1023, 1024, 317_440, 1_040_000, 2_516_582, 4_300_000, 1_610_612_736].map(sizeText), ['0 bytes', '1 byte', '1023 bytes', '1 KB', '310 KB', '1 MB', '2.4 MB', '4.1 MB', '1.5 GB']);
+});
+
+test('files: a name cannot hide what kind of file it is', () => {
+  const { files } = filesWith();
+  files.take(someFiles('photo\u202egpj.exe'));
+  assert.deepEqual(files.state.files, [{ name: 'photogpj.exe', about: 'EXE file, 15 bytes' }]);
+});
+
+test('files: into one chat, in order, and then forgotten', async () => {
+  const { files, calls, put } = filesWith();
+  assert.equal(files.take(['C:\\there is no such file.pdf']), false);
+  assert.equal(await put(), 'There is no file to add.');
+  assert.equal(files.take(someFiles('a.pdf', 'b.jpg')), true);
+  assert.equal(await put({ name: 'Ahmed', twin: true }), 'Two chats have this name.');
+  assert.equal(await put(), null);
+  assert.deepEqual(calls, ['open Omar', 'show whatsapp', 'add a.pdf,b.jpg to Omar']);
+  assert.deepEqual([files.waiting, files.busy, files.account, files.state], [false, false, null, null]);
+});
+
+test('files: they stay when something is wrong, and nothing goes to another chat', async () => {
+  for (const answer of ['missing', 'other', 'waiting']) {
+    const { files, calls, put } = filesWith({ opened: { problem: answer } });
+    files.take(someFiles('a.pdf'));
+    await put();
+    assert.deepEqual([calls, files.waiting, files.busy], [['open Omar'], true, false]);
+    assert.ok(files.state.problem);
+  }
+  const broken = filesWith({ added: () => { throw new Error('page is gone'); } });
+  broken.files.take(someFiles('a.pdf'));
+  await broken.put();
+  assert.match(broken.files.state.problem, /did not answer/);
+});
+
+test('files: locking or a newer file in the middle', async () => {
+  const locked = filesWith({ opened: (files) => { files.stop(); return {}; } });
+  locked.files.take(someFiles('a.pdf'));
+  await locked.put();
+  assert.deepEqual([locked.calls, locked.files.waiting, locked.files.state.problem], [['open Omar'], true, '']);
+
+  const late = filesWith({ added: (files) => { files.stop(); return {}; } });
+  late.files.take(someFiles('a.pdf'));
+  await late.put();
+  assert.equal(late.files.waiting, false, 'it is in the chat, so it must not go there again');
+
+  const newer = filesWith({ added: (files) => { files.take(someFiles('b.pdf')); return {}; } });
+  newer.files.take(someFiles('a.pdf'));
+  await newer.put();
+  assert.deepEqual(newer.files.state.files.map(({ name }) => name), ['b.pdf']);
 });

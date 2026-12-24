@@ -5,6 +5,7 @@
 const SETTINGS = {
   theme: ['auto', 'light', 'dark'],
   keepRunning: [false, true], // the X button hides the app next to the clock
+  sendToMenu: [true, false], // the app is in the "Send to" menu of Windows
   blur: ['auto', 'off', 'on'], // auto: while a second screen is connected
   strength: ['normal', 'light', 'strong'], // of the blur
   awayMinutes: [0, 5, 15, 30], // lock after this long without mouse or keyboard; 0 is never

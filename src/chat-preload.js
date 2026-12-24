@@ -33,7 +33,8 @@ function installInPage(name, initial, tell) {
 
   // --- Offline while minimized, locked or behind the other app -----------------
   // Chat pages show you as online while they are visible and focused.
-  // While we are "away", the page is told that it is hidden and not focused.
+  // While we are "away", the page is told that it is hidden and not focused. While the app
+  // marks chats as read out of sight, it is told the opposite: WhatsApp waits for that.
   const proto = Document.prototype;
   const nativeHidden = Object.getOwnPropertyDescriptor(proto, 'hidden').get;
   const nativeVisibility = Object.getOwnPropertyDescriptor(proto, 'visibilityState').get;
@@ -41,13 +42,13 @@ function installInPage(name, initial, tell) {
 
   Object.defineProperty(proto, 'hidden', {
     configurable: true, enumerable: true,
-    get() { return state.away || nativeHidden.call(this); },
+    get() { return state.away || (!state.working && nativeHidden.call(this)); },
   });
   Object.defineProperty(proto, 'visibilityState', {
     configurable: true, enumerable: true,
-    get() { return state.away ? 'hidden' : nativeVisibility.call(this); },
+    get() { return state.away ? 'hidden' : state.working ? 'visible' : nativeVisibility.call(this); },
   });
-  proto.hasFocus = function hasFocus() { return !state.away && nativeHasFocus.call(this); };
+  proto.hasFocus = function hasFocus() { return !state.away && (state.working || nativeHasFocus.call(this)); };
 
   window.addEventListener('focus', (event) => {
     if (state.away) event.stopImmediatePropagation();

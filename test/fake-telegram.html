@@ -14,6 +14,10 @@
   .bubbles { flex: 1; }
   .bubble { padding: 6px 12px; }
   .bubble-content { display: inline-block; padding: 8px 12px; background: #fff; border-radius: 10px; font-size: 20px; }
+  .dialog-subtitle-badge { min-width: 22px; height: 22px; border-radius: 11px; background: #3390ec; color: #fff; text-align: center; }
+  .btn-menu-overlay { position: fixed; inset: 0; }
+  .btn-menu { position: fixed; padding: 6px; background: #fff; visibility: hidden; }
+  .btn-menu.active { visibility: visible; }
   .note::after { content: attr(data-note); }
 </style>
 <script>
@@ -39,6 +43,7 @@
 <div id="page-chats" hidden><div id="main-columns" style="display: flex; height: 100vh">
   <div id="column-left">
     <div class="sidebar-header"><span class="tgico" id="icon">&#9776;</span><input value="Search words"></div>
+    <div id="chatlist-container"><div id="folders-container">
     <a class="row chatlist-chat" id="tg-1" data-peer-id="1"><div class="avatar">H</div>
       <div><div class="row-title"><span class="peer-title">Hana</span> <span class="time">16:20</span></div><div class="row-subtitle"><span class="i18n">Rami</span>: Send me the file</div></div></a>
     <a class="row chatlist-chat" id="tg-2" data-peer-id="-2"><img class="avatar" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=">
@@ -47,6 +52,7 @@
     <a class="row chatlist-chat" data-peer-id="4"><div class="avatar">R</div><div class="row-title"><span class="peer-title">Rami</span></div></a>
     <a class="row chatlist-chat" data-peer-id="-1005"><div class="avatar">R</div><div class="row-title"><span class="peer-title">Rami</span></div></a>
     <a class="row chatlist-chat" id="archive"><div class="row-title"><span class="peer-title">Archived chats</span></div></a>
+    </div></div>
   </div>
   <div id="column-center">
     <div class="topbar"><div class="chat-info"><span class="peer-title" id="open-name" data-peer-id="1">Hana</span><div class="info">last seen recently</div></div></div>
@@ -81,8 +87,26 @@
       }, 80);
     });
     el('box').addEventListener('input', () => { button(); drafts[el('open-name').dataset.peerId] = el('box').innerText; });
+    // Files wait in a window over the page until the user presses send there. New ones are
+    // added to a window that is still open, whatever chat is behind it.
+    window.filesIn = []; // { to, files: [{ name, size, type }] }
+    window.takesFiles = true;
+    const takeFiles = async (files) => {
+      const to = el('open-name').dataset.peerId;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      if (!window.takesFiles) return;
+      const known = files.map(({ name, size, type }) => ({ name, size, type }));
+      const old = document.querySelector('.popup-new-media');
+      if (old) { window.filesIn.at(-1).files.push(...known); return; }
+      window.filesIn.push({ to, files: known });
+      const popup = Object.assign(document.createElement('div'), { className: 'popup popup-send-photo popup-new-media active' });
+      popup.style = 'position: fixed; inset: 20% 30%; padding: 24px; background: #fff; box-shadow: 0 4px 24px #0006; font-size: 18px';
+      popup.append(...known.map(({ name }) => Object.assign(document.createElement('p'), { textContent: name })));
+      document.body.append(popup);
+    };
     document.addEventListener('paste', (event) => {
       event.preventDefault();
+      if (event.clipboardData.files.length) { takeFiles([...event.clipboardData.files]); return; }
       const text = event.clipboardData.getData('text/plain').replaceAll('<', '&lt;').replaceAll('\n', '<br>');
       document.execCommand('insertHTML', false, text);
     });
@@ -98,6 +122,62 @@
       button();
     });
     button();
+
+    // --- Unread chats, and the menu of a chat. Like the real page: the menu comes a moment
+    // later and listens only when it is active, a second right click does nothing while it is
+    // open, a click next to it closes it, and its pictures are letters in a font of its own.
+    // The number of a chat only goes away once the page has been drawn.
+    window.unread = {}; // by the id of the chat: how many, or 0 if marked by hand
+    window.muted = ['4'];
+    window.broken = {}; // by the id of the chat: 'no item' or 'no answer'
+    window.marked = [];
+    window.wrong = [];
+    const ICONS = { newtab: '\ue9d1', readchats: '\uea0a', unread: '\uea54', mute: '\ue9c8', archive: '\ue905', delete: '\ue94c' };
+    window.setUnread = (next) => {
+      window.unread = next;
+      for (const row of document.querySelectorAll('.chatlist-chat[data-peer-id]')) {
+        const count = next[row.dataset.peerId];
+        let badge = row.querySelector('.dialog-subtitle-badge');
+        if (count === undefined) { if (badge) requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => badge.remove(), 200))); continue; }
+        if (!badge) { badge = Object.assign(document.createElement('div'), { className: 'dialog-subtitle-badge badge badge-22 dialog-subtitle-badge-unread' }); row.append(badge); }
+        badge.innerHTML = count ? `<span class="i18n">${count}</span>` : ' ';
+      }
+      window.setBadge(Object.keys(next).filter((id) => !window.muted.includes(id) && id !== '-77').length);
+    };
+    // The list of archived chats opens over the other one, which stays there.
+    window.openArchive = () => el('column-left').insertAdjacentHTML('beforeend', '<div id="chats-archived-container"><a class="row chatlist-chat" data-peer-id="-77"><div class="row-title"><span class="peer-title">Old group</span></div></a></div>');
+    let menu = null;
+    const closeMenu = () => { if (!menu) return; const { box, behind } = menu; menu = null; box.classList.remove('active'); behind.remove(); setTimeout(() => box.remove(), 300); };
+    el('column-left').addEventListener('contextmenu', async (event) => {
+      const row = event.target.closest('.chatlist-chat');
+      if (!row?.dataset.peerId) { window.wrong.push('archive'); return; }
+      event.preventDefault();
+      if (menu) return;
+      const id = row.dataset.peerId;
+      const behind = Object.assign(document.createElement('div'), { className: 'btn-menu-overlay' });
+      const box = Object.assign(document.createElement('div'), { className: 'btn-menu contextmenu' });
+      menu = { box, behind };
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const items = ['newtab', ...(window.broken[id] === 'no item' ? [] : [id in window.unread ? 'readchats' : 'unread']), 'mute', 'archive', 'delete'];
+      for (const item of items) {
+        const line = Object.assign(document.createElement('div'), { className: 'btn-menu-item rp-overflow', innerHTML: `<span class="tgico btn-menu-item-icon">${ICONS[item]}</span><span class="i18n btn-menu-item-text">نص</span>` });
+        line.addEventListener('click', () => {
+          if (!box.classList.contains('active')) return;
+          closeMenu();
+          if (item !== 'readchats') { window.wrong.push(`${item} ${id}`); return; }
+          if (window.broken[id]) return;
+          window.marked.push({ key: id, online: !window.idle });
+          const { [id]: _, ...rest } = window.unread;
+          setTimeout(() => window.setUnread(rest), 60);
+        });
+        box.append(line);
+      }
+      behind.addEventListener('click', (press) => { press.stopPropagation(); closeMenu(); });
+      box.style.left = `${event.clientX}px`;
+      box.style.top = `${event.clientY}px`;
+      document.body.append(behind, box);
+      box.classList.add('active');
+    });
   }
 </script>
 </body>

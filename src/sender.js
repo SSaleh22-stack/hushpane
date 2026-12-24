@@ -13,6 +13,7 @@ const PROBLEMS = {
   draft: 'Not sent. There is a draft in this chat.',
   text: 'Not sent. The page did not take the text.',
   button: 'Not sent. The send button did not work.',
+  waiting: 'Not sent. A file is still waiting to be sent in this account.',
   page: 'Not sent. The page did not answer.',
 };
 

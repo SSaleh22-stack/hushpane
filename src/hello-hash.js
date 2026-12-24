@@ -1,3 +1,3 @@
 'use strict';
 // Written by scripts/build-helper.js: the fingerprint of the Hello.exe that belongs to this app.
-module.exports = '120fb57a01a82cf781d84d723335f9866bdf647a50166fa3d89fdbbb48a6c10c';
+module.exports = '3c90f4103912f736ff008bd676620fec3e0d580d9bf0fe52582d15d4d4ba0db4';

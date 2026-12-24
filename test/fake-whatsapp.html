@@ -16,6 +16,9 @@
   #main { flex: 1; display: flex; flex-direction: column; background: #f1f3f6; }
   header, footer { padding: 12px; background: #fff; }
   .messages { flex: 1; }
+  [role="row"] :is([data-testid="icon-unread-count"], [role="status"]) { position: absolute; right: 12px; top: 50px; min-width: 20px; height: 20px; border-radius: 10px; background: #1fa855; color: #fff; text-align: center; }
+  [data-menu-content] { position: fixed; padding: 6px; background: #fff; box-shadow: 0 2px 12px #0005; }
+  [role="menuitem"] { display: block; }
   .thumb { width: 120px; height: 60px; background-size: cover; }
 </style>
 <script>
@@ -76,15 +79,88 @@
       row.innerHTML = special ? `<div data-cell>${el(special).innerHTML}</div>`
         : `<div data-cell data-testid="cell-frame-container"><div data-testid="cell-frame-title"><span dir="auto" title="${name}">${html(name)}</span></div><div><span title="x">Last message</span></div></div>`;
       row.firstChild.addEventListener('mousedown', () => setTimeout(() => open(name), 80));
+      row.addEventListener('contextmenu', (event) => openMenu(event, row, i, name));
       grid.append(row);
     }
+    drawUnread();
   };
+
+  // --- Unread chats, and the menu of a chat. Like the real page: "Mark as read" and "Mark
+  // as unread" take the same place, only a right click opens the menu, it goes away slowly,
+  // and a chat is only marked while the page has the focus. Without that it waits.
+  window.unread = {}; // "name" or "name|1" for the second chat with that name: how many, or -1 if marked by hand
+  window.muted = ['Person 30'];
+  window.marked = []; // in order: { key, online }
+  window.wrong = []; // everything else that was pressed
+  window.available = false;
+  let waitingMarks = [];
+  addEventListener('focus', () => setTimeout(() => { if (document.hasFocus() && !document.hidden) { window.available = true; waitingMarks.splice(0).forEach((mark) => mark()); } }, 500));
+  addEventListener('blur', () => { window.available = false; });
+  const keyOf = (i) => { const twins = order.slice(0, i).filter((name) => name === order[i]).length; return twins ? `${order[i]}|${twins}` : order[i]; };
+  const drawUnread = () => {
+    for (const row of el('grid').children) {
+      const i = Number(row.dataset.key.split(' ')[0]);
+      const count = window.unread[keyOf(i)] ?? 0;
+      const sign = row.querySelector('.sign');
+      if (sign && sign.dataset.count === String(count)) continue;
+      sign?.remove();
+      if (!count) continue;
+      const box = Object.assign(document.createElement('div'), { className: 'sign' });
+      box.dataset.count = count;
+      box.innerHTML = order[i] === 'Family' ? `<span aria-hidden="true"><span role="status">${count}</span></span>` // the newer kind of row
+        : `<span data-testid="icon-unread-count" aria-label="${count > 0 ? `${count} رسالة` : 'غير مقروءة'}">${count > 0 ? count : ''}</span>`;
+      row.append(box);
+    }
+  };
+  window.setUnread = (next) => {
+    window.unread = next;
+    const count = Object.keys(next).filter((key) => !window.muted.includes(key)).length;
+    document.title = count ? `(${count}) WhatsApp` : 'WhatsApp';
+    if (!el('archived')) {
+      el('grid').insertAdjacentHTML('beforebegin', '<button id="archived">Archived <span data-testid="icon-unread-count">4</span></button>');
+      el('archived').addEventListener('contextmenu', () => window.wrong.push('archived'));
+      // A button elsewhere on the page with the same picture as "Mark as read".
+      el('side').insertAdjacentHTML('beforeend', '<button role="menuitem" id="nav-chats"><svg width="20" height="20"><title>wds-ic-chat</title></svg></button>');
+      el('nav-chats').addEventListener('click', () => window.wrong.push('nav'));
+    }
+    show();
+  };
+  const mark = (key) => {
+    const act = () => { window.marked.push({ key, online: !document.hidden && document.hasFocus() }); const { [key]: _, ...rest } = window.unread; setTimeout(() => window.setUnread(rest), 60); };
+    if (window.available) act(); else waitingMarks.push(act);
+  };
+  let menu = null;
+  const closeMenu = () => { const old = menu; if (!old || old.closing) return; old.closing = true; setTimeout(() => { old.box.remove(); if (menu === old) menu = null; }, 150); };
+  function openMenu(event, row, i, name) {
+    if (event.button !== 2) return;
+    if (menu?.closing && menu.row === row) return;
+    menu?.box.remove();
+    event.preventDefault();
+    const key = keyOf(i);
+    const count = window.unread[key] ?? 0;
+    const items = [['ic-archive', 'أرشفة'], ['ic-notifications-off', 'كتم'], ['ic-push-pin', 'تثبيت'],
+      ...(name === 'Closed' ? [] : [count ? ['wds-ic-chat', 'تمييز كمقروءة'] : ['ic-unread', 'تمييز كغير مقروءة']]), ['ic-block', 'حظر'], ['ic-delete', 'حذف الدردشة']];
+    const box = document.createElement('div');
+    box.dataset.menuContent = 'true';
+    box.style.left = `${event.clientX}px`;
+    box.style.top = `${event.clientY}px`;
+    box.innerHTML = `<div role="menu">${items.map(([icon, text]) => `<button role="menuitem" aria-label="${text}"><span aria-hidden="true"><svg viewBox="0 0 24 24" height="20" width="20"><title>${icon}</title><path fill="currentColor" d="M3 9h9v9H3z"></path></svg></span><span>${text}</span></button>`).join('')}</div>`;
+    [...box.querySelectorAll('button')].forEach((button, at) => button.addEventListener('click', () => {
+      if (items[at][0] !== 'wds-ic-chat') window.wrong.push(`${items[at][0]} ${key}`);
+      else if (name !== 'Stuck') mark(key);
+      closeMenu();
+    }));
+    menu = { box, row };
+    document.body.append(box);
+  }
+  document.addEventListener('mousedown', (event) => { if (menu && !menu.box.contains(event.target)) closeMenu(); }, true);
   const box = el('box');
   const open = (name) => {
     window.openChat = name;
     el('open-name').innerHTML = html(name === 'Renamed' ? 'Somebody else' : name);
     box.innerHTML = window.drafts[name] ? `<p>${window.drafts[name]}</p>` : '';
     box.contentEditable = name !== 'Closed';
+    el('drawer')?.remove();
     button();
   };
   const button = () => { el('send-place').innerHTML = box.textContent.trim() && openChat !== 'Sara' ? '<button data-testid="compose-btn-send"><span data-icon="wds-ic-send-filled"></span></button>' : box.textContent.trim() && !drafts.Sara ? '<button data-testid="compose-btn-send"><span></span></button>' : ''; };
@@ -97,6 +173,7 @@
   });
   box.addEventListener('paste', async (event) => {
     event.preventDefault();
+    if (event.clipboardData.files.length) { takeFiles([...event.clipboardData.files]); return; }
     const text = event.clipboardData.getData('text/plain');
     await null;
     if (openChat === 'Half') return;
@@ -104,6 +181,19 @@
     for (const line of text.split('\n')) box.append(Object.assign(document.createElement('p'), line ? { innerHTML: html(line.replaceAll('<', '&lt;')) } : { innerHTML: '<br>' }));
     button();
   });
+  // Files wait in a panel over the chat until the user presses send there.
+  window.filesIn = []; // { to, visible, files: [{ name, size, type, start }] }
+  const takeFiles = async (files) => {
+    const to = openChat, visible = !document.hidden;
+    const known = await Promise.all(files.map(async (file) => ({ name: file.name, size: file.size, type: file.type, start: await file.slice(0, 12).text() })));
+    window.filesIn.push({ to, visible, files: known });
+    el('drawer')?.remove();
+    const drawer = Object.assign(document.createElement('div'), { id: 'drawer' });
+    drawer.style = 'position: absolute; inset: 0; background: #e9edef; padding: 60px; font-size: 20px';
+    drawer.append(...known.map(({ name }) => Object.assign(document.createElement('p'), { textContent: name })));
+    el('main').style.position = 'relative';
+    el('main').append(drawer);
+  };
   el('send-place').addEventListener('click', () => {
     if (openChat === 'Stuck') return;
     const name = openChat;

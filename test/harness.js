@@ -80,7 +80,7 @@ async function open(keys) {
     whats,
     inShell,
     pageOf: (chat) => (code) => chat.view.webContents.executeJavaScript(code),
-    shown: () => inShell("['setup','locked','home','send','settings','changing','failed'].filter((id) => !document.getElementById(id).hidden).join()"),
+    shown: () => inShell("['setup','locked','home','send','share','settings','changing','failed'].filter((id) => !document.getElementById(id).hidden).join()"),
     errorIn: (id) => inShell(`document.querySelector('#${id} .error').textContent`),
     // Opens Home or an account with its button in the top bar.
     show: async (id) => {

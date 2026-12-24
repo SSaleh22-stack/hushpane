@@ -9,7 +9,7 @@ const root = path.join(__dirname, '..');
 const electron = require('electron');
 const waiting = [
   ['unit', process.execPath, ['--test', 'test/unit.test.js']],
-  ...['send', 'send-more', 'settings', 'accounts', 'run', 'telegram', 'updates'].map((name) => [name, electron, [`test/${name}.js`]]),
+  ...['send', 'send-more', 'read', 'read-left', 'read-more', 'files', 'files-more', 'files-closed', 'settings', 'accounts', 'run', 'telegram', 'updates'].map((name) => [name, electron, [`test/${name}.js`]]),
 ];
 let failed = 0;
 

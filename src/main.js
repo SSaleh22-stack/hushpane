@@ -12,7 +12,9 @@ const helloHash = require('./hello-hash');
 const { ChatPage, clearSignIn } = require('./chat-page');
 const { PARTS } = require('./chat-actions');
 const { ALL_IDS, APPS, addAccount, appOf, changeAccount, cleanName, fullName, hasTwin } = require('./accounts');
+const { Files, pathsIn } = require('./files');
 const { Inbox } = require('./inbox');
+const { Reader } = require('./reader');
 const { Sender } = require('./sender');
 const { isAllowed } = require('./settings');
 const { SiteIcons } = require('./site-icons');
@@ -58,6 +60,7 @@ const PAGES = {
 };
 const HOME = 'home';
 const SEND = 'send'; // "Send to several chats"
+const SHARE = 'share'; // choosing a chat for files from Windows
 const partitionOf = (id) => `persist:${id}`;
 
 const chats = {}; // the page of each account, by the account's id
@@ -66,7 +69,7 @@ const everyChat = () => Object.values(chats);
 const idOf = (contents) => Object.keys(chats).find((id) => chats[id].owns(contents));
 
 let win = null;
-let current = HOME; // what is in front: Home, the send screen, or an account's id
+let current = HOME; // what is in front: Home, one of the two sending screens, or an account's id
 let store = null;
 let screens = null;
 let hello = null;
@@ -81,15 +84,34 @@ let lastShellState = '';
 let tray = null;
 let icons = null;
 let updater = null;
-let listed = null; // the chats that the send screen shows: { account, chats }
+let listed = null; // the chats that a sending screen shows: { account, chats }
+let listing = 0; // counts the lists that were asked for: only the last one is used
 const blurSwitch = new BlurSwitch();
 const screenStatus = () => applyChoice(screens.status, store.settings.blur);
 const sender = new Sender({ changed: () => sync() });
+const reader = new Reader({ changed: () => sync() });
+const files = new Files({
+  changed: () => {
+    if (!files.waiting && current !== SEND) listed = null;
+    showFiles();
+    sync();
+  },
+  // Pages take files best while they are in front, and the user sees them arrive there.
+  show: (id) => {
+    if (phase !== 'open' || current !== SHARE || !chats[id]) return false;
+    current = id;
+    sync();
+    focusContent();
+    return true;
+  },
+});
 
 // --- State -------------------------------------------------------------------
 
 // away: this page must look offline, because nobody is looking at it. While the app sends
-// messages from an account, that account is in use.
+// messages from an account or opens a chat for a file, that account is in use. working: the
+// page must also believe that it has the focus. WhatsApp marks nothing as read without it;
+// Telegram can stay offline.
 function privacyState(chat) {
   const locked = phase !== 'open';
   const { blur } = blurSwitch.apply(screenStatus());
@@ -97,8 +119,9 @@ function privacyState(chat) {
   const seen = chat.inFront() && win && !win.isDestroyed() && !win.isMinimized() && win.isVisible();
   const { accounts, settings } = store;
   const own = accounts.find((item) => item.id === id);
+  const working = !locked && reader.account === id && Boolean(chat.parts.wantsFocus);
   return {
-    blur, strength: settings.strength, away: !seen && sender.account !== id,
+    blur, strength: settings.strength, away: !seen && !working && ![sender.account, files.account].includes(id), working,
     private: blur || locked || settings.hideNames, quiet: own?.quiet === true,
     account: hasTwin(accounts, id) ? own?.name : '',
   };
@@ -121,6 +144,9 @@ function shellState() {
     accounts: accountList(),
     messages: phase === 'open' && current === HOME ? inbox.messages : [],
     sending: phase === 'open' && current === SEND ? sender.state : null,
+    reading: phase === 'open' && current === HOME ? reader.state : null,
+    fileWaiting: files.waiting, // no names: this is also for the lock screen
+    sharing: phase === 'open' && (current === SHARE || files.busy) ? files.state : null,
     loadFailed: chats[current]?.loadFailed ?? false,
     settings: { ...store.settings, startWithWindows: phase === 'settings' && windows.startsWithWindows() },
     update: unlocked ? updater.state : null,
@@ -145,6 +171,7 @@ function sync() {
 
 function setPhase(next) {
   phase = next;
+  showFiles();
   sync();
   focusContent();
 }
@@ -156,12 +183,15 @@ function focusContent() {
   else win.webContents.focus();
 }
 
-// Sending goes on until it is done, stopped or locked, so its screen stays in front.
+// Sending and marking as read go on until they are done, stopped or locked, so their screen
+// stays in front. So does a file, until it is in a chat or the user presses Cancel.
 function bringForward(id) {
-  if (sender.running) return;
+  if (sender.running || reader.running || files.busy || current === SHARE) return;
+  reader.clear();
   if (current === SEND) leaveSending();
   if (current !== id && win.isFullScreen()) win.setFullScreen(false);
   current = id;
+  showFiles();
   sync();
   focusContent();
 }
@@ -169,6 +199,28 @@ function bringForward(id) {
 function leaveSending() {
   sender.clear();
   listed = null;
+}
+
+// Files that wait come to the front as soon as nothing else has to stay there.
+function showFiles() {
+  if (phase !== 'open' || !files.waiting || files.busy || [SEND, SHARE].includes(current) || reader.state) return;
+  if (win.isFullScreen()) win.setFullScreen(false);
+  current = SHARE;
+}
+
+function leaveFiles() {
+  files.clear();
+  listed = null;
+  if (current === SHARE) current = HOME;
+}
+
+// Windows gives the app these files. Without a password nobody has signed in yet.
+function takeFiles(paths) {
+  if (phase === 'setup' || !files.take(paths)) return;
+  if (phase === 'settings' || phase === 'changing') setPhase('open');
+  showFiles();
+  sync();
+  focusContent();
 }
 
 function lock() {
@@ -179,6 +231,8 @@ function lock() {
   for (const { view } of everyChat()) if (view) view.setVisible(false);
   if (win.isFullScreen()) win.setFullScreen(false);
   sender.stop();
+  reader.stop();
+  files.stop();
   listed = null;
   // Opens after unlocking, unless a notification is clicked before that. If this stopped
   // a message to several chats, the user first sees who got it.
@@ -275,7 +329,7 @@ function matchAccounts() {
     chats[id] = new ChatPage({ kind, name: APPS[kind], partition: partitionOf(id), ...PAGES[kind] }, {
       window: () => win,
       inFront: () => phase === 'open' && current === id,
-      inUse: () => sender.account === id,
+      inUse: () => [sender.account, reader.account, files.account].includes(id),
       changed: () => { sync(); focusContent(); },
     });
     chats[id].prepareSession();
@@ -305,6 +359,9 @@ function openChats() {
 // Also clears accounts that are not on the list, in case the list was lost.
 async function signOutEverywhere() {
   leaveSending();
+  leaveFiles();
+  reader.stop();
+  reader.finished?.then(() => { reader.clear(); sync(); });
   inbox.clear();
   for (const chat of everyChat()) chat.close();
   await Promise.all(ALL_IDS.map((id) => clearSignIn(partitionOf(id))));
@@ -390,6 +447,7 @@ function registerIpc() {
     }
     store.saveSetting(name, value);
     if (name === 'blur') blurSwitch.forget();
+    if (name === 'sendToMenu') windows.showInSendTo(value, IN_WINDOWS);
     applySettings();
     if (name === 'quickLock' && quickLockTaken) {
       return { error: 'Another program already uses Ctrl + Alt + L, so quick lock does not work now.' };
@@ -408,7 +466,8 @@ function registerIpc() {
   }));
 
   handle('shell:open-settings', () => {
-    if (phase !== 'open' || current === SEND) return;
+    if (phase !== 'open' || [SEND, SHARE].includes(current) || reader.running || files.busy) return;
+    reader.clear();
     setPhase('settings');
     checkHello();
   });
@@ -433,11 +492,15 @@ function registerIpc() {
     if (phase === 'open' && current === HOME) bringForward(SEND);
   });
   handle('shell:list-chats', async (id) => {
-    if (phase !== 'open' || current !== SEND || sender.hasJob || !Object.hasOwn(chats, id)) return { error: 'Open the send screen first.' };
+    const screen = current;
+    const turn = listing += 1;
+    const isRight = () => turn === listing && phase === 'open' && current === screen && (screen === SEND ? !sender.hasJob : screen === SHARE && files.waiting);
+    if (!isRight() || !Object.hasOwn(chats, id)) return { error: 'Open the send screen first.' };
     const found = await chats[id].listChats().catch(() => null);
-    if (phase !== 'open' || current !== SEND) return {}; // locked or left in the meantime
-    if (!found) return { error: 'This account is not ready. Open it to see if it is signed in, then come back.' };
-    if (!found.length) return { error: 'No chats found. Open this account so that its chat list is visible, then come back.' };
+    if (!isRight()) return {}; // locked, left or another account in the meantime
+    const back = screen === SEND ? 'then come back' : 'then send the file to Hushpane again';
+    if (!found) return { error: `This account is not ready. Open it to see if it is signed in, ${back}.` };
+    if (!found.length) return { error: `No chats found. Open this account so that its chat list is visible, ${back}.` };
     listed = { account: id, chats: found };
     return { chats: found.map(({ name, twin, group }, i) => ({ id: String(i), name, twin, group })) };
   });
@@ -451,6 +514,33 @@ function registerIpc() {
     return error ? { error } : {};
   });
   handle('shell:stop-send', () => sender.stop());
+
+  // --- Files from Windows
+  handle('shell:place-files', (id, chat) => {
+    if (phase !== 'open' || current !== SHARE || !listed || listed.account !== id) return { error: 'Choose a chat first.' };
+    const chosen = listed.chats[Number(chat)];
+    if (!chosen) return { error: 'This chat is not in the list any more.' };
+    const error = files.place({ page: chats[id], account: id, chat: chosen });
+    return error ? { error } : {};
+  });
+  handle('shell:cancel-files', () => {
+    if (phase !== 'open' || current !== SHARE) return;
+    leaveFiles();
+    sync();
+  });
+
+  // --- Mark as read
+  handle('shell:mark-read', (ids) => {
+    if (phase !== 'open' || current !== HOME || !Array.isArray(ids)) return { error: 'Open Home first.' };
+    const unread = accountList().filter((account) => account.state === 'ready' && account.unread !== 0);
+    const chosen = unread.filter(({ id }) => ids.includes(id));
+    if (chosen.length < new Set(ids).size) return { error: 'One of these accounts has no unread chats any more.' };
+    const error = reader.start({ accounts: chosen.map(({ id }) => ({ id, page: chats[id] })), everything: chosen.length === unread.length });
+    sync();
+    return error ? { error } : {};
+  });
+  handle('shell:stop-read', () => reader.stop());
+  handle('shell:close-read', () => { reader.clear(); showFiles(); sync(); });
 
   // --- Updates
   handle('shell:check-update', () => { if (phase === 'settings') updater.check(); });
@@ -512,6 +602,7 @@ function registerIpc() {
     await signOutEverywhere();
     store.clear();
     windows.startWithWindows(false);
+    windows.showInSendTo(store.settings.sendToMenu, IN_WINDOWS);
     matchAccounts();
     current = HOME;
     applySettings();
@@ -586,6 +677,7 @@ function createWindow() {
   // pages that nobody is looking, and give them a moment to pass it on.
   win.on('close', (event) => {
     if (closing) return;
+    leaveFiles();
     if (store.settings.keepRunning && !quitting && phase !== 'setup') {
       event.preventDefault();
       lock();
@@ -652,18 +744,27 @@ function start() {
   screens.start();
   checkHello();
   windows.ensureShortcut(IN_WINDOWS);
+  windows.showInSendTo(store.settings.sendToMenu, IN_WINDOWS);
+  takeFiles(given);
   setInterval(everySecond, 1000).unref();
 }
 
+// The app opens only once. A second start gives its files to the first one and ends.
+const given = pathsIn(process.argv.slice(1)); // the first word is the app itself
 const debugging = ['remote-debugging-port', 'remote-debugging-pipe'].some((name) => app.commandLine.hasSwitch(name));
 
 if (app.isPackaged && windows.isInstallerCall(process.argv, IN_WINDOWS)) {
   app.exit(0);
-} else if ((app.isPackaged && debugging) || !app.requestSingleInstanceLock()) {
+} else if ((app.isPackaged && debugging) || !app.requestSingleInstanceLock({ files: given })) {
   app.exit(0);
 } else {
   app.setAppUserModelId(APP_ID);
-  app.on('second-instance', bringToFront);
+  app.on('second-instance', (_event, _words, _folder, more) => {
+    const paths = pathsIn(more?.files ?? []);
+    if (!win) { given.push(...paths); return; } // still starting
+    bringToFront();
+    takeFiles(paths);
+  });
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });
@@ -689,6 +790,8 @@ if (!app.isPackaged) {
     get tray() { return tray; },
     get updater() { return updater; },
     sender,
+    reader,
+    files,
     everySecond,
     QUICK_LOCK_KEYS,
     quickLock,

@@ -13,7 +13,7 @@ run(async () => {
   const { chats } = whats;
   const inPage = (id, code) => pageOf(chats[id])(code);
   const texts = (selector) => inShell(`[...document.querySelectorAll('${selector}')].map((el) => el.textContent.trim())`);
-  const cards = () => inShell("[...document.querySelectorAll('#cards button')].map((card) => ['b', '.who small', 'strong', '.when'].map((part) => card.querySelector(part).textContent).join('|'))");
+  const cards = () => inShell("[...document.querySelectorAll('#cards .open')].map((card) => ['b', '.who small', 'strong', '.when'].map((part) => card.querySelector(part).textContent).join('|'))");
   const rows = () => inShell("[...document.querySelectorAll('#messages button')].map((row) => [row.querySelector('.account').textContent, ...[...row.querySelectorAll('.private')].map((el) => el.textContent)].join('|'))");
   const notify = (id, from, text, click = '') => inPage(id, `(() => { const n = new Notification(${JSON.stringify(from)}, { body: ${JSON.stringify(text)}, silent: true });
     ${click && "n.dispatchEvent(new Event('click'));"} const r = [n.title, n.body]; n.close(); return r; })()`);

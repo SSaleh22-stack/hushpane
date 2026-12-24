@@ -1,6 +1,7 @@
 'use strict';
-// How the app sits in Windows: its Start menu entry, starting with Windows, the icon next
-// to the clock, and the calls and files of the installer (Squirrel, from the Electron team).
+// How the app sits in Windows: its entries in the Start menu and in "Send to", starting with
+// Windows, the icon next to the clock, and the calls and files of the installer (Squirrel,
+// from the Electron team).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,26 +18,40 @@ function starter() {
   return isInstalled() && fs.existsSync(file) ? file : process.execPath;
 }
 
-const programs = () => path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+const inWindows = (...folders) => path.join(app.getPath('appData'), 'Microsoft', 'Windows', ...folders);
+const PROGRAMS = inWindows('Start Menu', 'Programs');
+const SEND_TO = inWindows('SendTo');
 
 // Only ever removes an entry of this app: another program may have the same name.
-function removeShortcut(name, appId) {
-  const link = path.join(programs(), `${name}.lnk`);
+function removeShortcut(folder, name, appId) {
+  const link = path.join(folder, `${name}.lnk`);
   try {
     if (shell.readShortcutLink(link).appUserModelId === appId) fs.rmSync(link);
   } catch { /* already gone */ }
 }
 
-// Windows only shows notifications for apps that have a Start menu shortcut.
-function ensureShortcut({ name, oldNames, appId, description }) {
-  if (!app.isPackaged) return;
-  for (const old of oldNames) removeShortcut(old, appId);
-  const link = path.join(programs(), `${name}.lnk`);
+function addShortcut(folder, { name, appId, description }) {
+  const link = path.join(folder, `${name}.lnk`);
   const target = starter();
   try {
     if (shell.readShortcutLink(link).target.toLowerCase() === target.toLowerCase()) return;
   } catch { /* not created yet */ }
   shell.writeShortcutLink(link, { target, appUserModelId: appId, description });
+}
+
+// Windows only shows notifications for apps that have a Start menu shortcut.
+function ensureShortcut(entry) {
+  if (!app.isPackaged) return;
+  for (const old of entry.oldNames) removeShortcut(PROGRAMS, old, entry.appId);
+  addShortcut(PROGRAMS, entry);
+}
+
+// "Send to" is a folder with shortcuts. Windows starts the chosen one with the paths of the
+// files. Test runs give a folder of their own.
+function showInSendTo(on, entry, folder = app.isPackaged && SEND_TO) {
+  if (!folder) return;
+  if (on) addShortcut(folder, entry);
+  else removeShortcut(folder, entry.name, entry.appId);
 }
 
 // Windows itself remembers this, and Task Manager can change it as well.
@@ -48,7 +63,7 @@ const startWithWindows = (on) => app.setLoginItemSettings({ openAtLogin: on, ena
 function isInstallerCall(words, { name, appId }) {
   const word = words.find((text) => /^--squirrel-(install|updated|obsolete|uninstall)$/.test(text));
   if (word === '--squirrel-uninstall') {
-    removeShortcut(name, appId);
+    for (const folder of [PROGRAMS, SEND_TO]) removeShortcut(folder, name, appId);
     startWithWindows(false);
   }
   return Boolean(word);
@@ -80,4 +95,6 @@ function createTray({ icon, name, open, quit }) {
   return tray;
 }
 
-module.exports = { applyUpdate, createTray, ensureShortcut, isInstallerCall, startWithWindows, startsWithWindows };
+module.exports = {
+  applyUpdate, createTray, ensureShortcut, isInstallerCall, showInSendTo, startWithWindows, startsWithWindows,
+};

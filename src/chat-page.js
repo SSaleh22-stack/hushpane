@@ -22,6 +22,7 @@ const START_TIME = 30_000;
 const COUNT_TIME = 5_000;
 // Code of the app on a chat page runs in a world of its own, away from the page's code.
 const OWN_WORLD = 1001;
+const FILE_WORLD = 'files';
 const ANSWER_TIME = 60_000;
 // The size of a page while the app uses it out of sight. Lists only hold the rows that fit
 // on the page and a hidden page is drawn once a second, so a high page has most rows at once.
@@ -38,7 +39,7 @@ class ChatPage {
   #enlarged = null; // null: not known, for a new page
 
   // window: the window it is shown in. inFront: is the user looking at this page?
-  // inUse: is a message to several chats being sent from it?
+  // inUse: is the app sending from it or marking its chats as read?
   // changed: called when the page fails or recovers.
   constructor({ kind, name, startUrl, partition, css, signs, parts }, { window, inFront, inUse, changed }) {
     Object.assign(this, { kind, name, startUrl, partition, css, signs, parts, window, inFront, inUse, changed });
@@ -175,9 +176,10 @@ class ChatPage {
     return { state, unread: uncounted ? null : unread };
   }
 
-  // --- Send to several chats ----------------------------------------------------
+  // --- Send to several chats, files from Windows, and Mark as read ------------------
 
-  async #act(task, chat, text) {
+  // run: how the code gets to the page.
+  async #act(task, chat, text, run = (code) => this.view.webContents.executeJavaScriptInIsolatedWorld(OWN_WORLD, [{ code }])) {
     if (!this.view || this.loadFailed || this.#report.state !== 'ready') throw new Error('Not ready');
     const code = `(${act})(${[this.parts, task, chat ?? null, text ?? null].map((part) => JSON.stringify(part)).join(', ')})`;
     let timer;
@@ -185,7 +187,7 @@ class ChatPage {
     this.changed();
     const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('No answer')), ANSWER_TIME); });
     try {
-      return await Promise.race([this.view.webContents.executeJavaScriptInIsolatedWorld(OWN_WORLD, [{ code }]), late]);
+      return await Promise.race([run(code), late]);
     } finally {
       clearTimeout(timer);
       this.#working -= 1;
@@ -194,9 +196,40 @@ class ChatPage {
   }
 
   // Each: { name, id, twin, group }. twin: another chat has the same name.
-  listChats() { return this.#act('list'); }
+  async listChats() { await this.wake(); return this.#act('list'); }
   openChat({ name, id }) { return this.#act('open', { name, id }); }
   send({ name, id }, text) { return this.#act('send', { name, id }, text); }
+
+  // Puts these files in the open chat, as if they were pasted there. A page cannot open files
+  // by their path. Chromium's own tools can hand them over, the way its file window does: the
+  // page gets them without the app reading them, however big they are.
+  async addFiles({ name, id }, paths) {
+    const tools = this.view.webContents.debugger;
+    tools.attach();
+    try {
+      const { frameTree } = await tools.sendCommand('Page.getFrameTree');
+      const { executionContextId: contextId } = await tools.sendCommand('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: FILE_WORLD });
+      const run = async (expression, more) => {
+        const { result, exceptionDetails } = await tools.sendCommand('Runtime.evaluate', { contextId, expression, ...more });
+        if (exceptionDetails) throw new Error('The page did not run this');
+        return result;
+      };
+      const { objectId } = await run("globalThis.filesToAdd = Object.assign(document.createElement('input'), { type: 'file', multiple: true })");
+      await tools.sendCommand('DOM.setFileInputFiles', { files: paths, objectId });
+      return await this.#act('files', { name, id }, null, async (code) => (await run(code, { awaitPromise: true, returnByValue: true })).value);
+    } finally {
+      if (tools.isAttached()) tools.detach();
+    }
+  }
+
+  // { chats, cut }, each chat: { name, id }. cut: the list was too long to see all of it.
+  async listUnread() { await this.wake(); return this.#act('unread'); }
+  // skip: how many unread chats with this same name to pass over.
+  markRead({ name, id, skip = 0 }) { return this.#act('read', { name, id, skip }); }
+  unreadNow() { return this.summary().unread; }
+  stopReading() {
+    this.view?.webContents.executeJavaScriptInIsolatedWorld(OWN_WORLD, [{ code: 'globalThis.stopReading = true; 0' }]).catch(() => {});
+  }
 
   // What is seen before the page has drawn anything.
   paint() { if (this.view) this.view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#11161b' : '#ffffff'); }
@@ -232,6 +265,21 @@ class ChatPage {
       } else contents.disableDeviceEmulation();
     }
     this.view.setVisible(front);
+  }
+
+  // A page that has not been opened since it was loaded is never drawn, and then it leaves
+  // some of its work undone. Switching it on and off in the same moment wakes it up: nothing
+  // of it gets on the screen. After that it goes on by itself, also while minimized, but in
+  // a minimized window it cannot be woken up.
+  async wake() {
+    const isDrawn = (limit) => Promise.race([
+      this.view?.webContents.executeJavaScriptInIsolatedWorld(OWN_WORLD, [{ code: 'new Promise((resolve) => requestAnimationFrame(() => resolve(true)))' }]).catch(() => false),
+      new Promise((resolve) => setTimeout(resolve, limit, false)),
+    ]);
+    if (await isDrawn(250) || !this.view || this.view.getVisible()) return;
+    this.view.setVisible(true);
+    this.view.setVisible(false);
+    await isDrawn(1_000);
   }
 
   close() {

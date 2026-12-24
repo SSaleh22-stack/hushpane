@@ -1,11 +1,12 @@
 'use strict';
-// The bar, the lock screens and Home. Settings are in settings.js, sending to several
-// chats is in send.js, and start.js begins when all of them are there.
+// The bar, the lock screens and Home. Settings are in settings.js, sending to several chats
+// is in send.js, files from Windows are in share.js, marking chats as read is in read.js, and
+// start.js begins when all of them are there.
 
 const app = window.lockApp;
 const $ = (id) => document.getElementById(id);
-const PANELS = ['setup', 'locked', 'home', 'send', 'settings', 'changing', 'failed'];
-const DIALOGS = ['reset', 'add', 'remove', 'confirm'];
+const PANELS = ['setup', 'locked', 'home', 'send', 'share', 'settings', 'changing', 'failed'];
+const DIALOGS = ['reset', 'add', 'remove', 'confirm', 'read'];
 const lockedForm = $('locked').querySelector('form');
 let shown = null;
 let waiting = false;
@@ -57,6 +58,8 @@ function useIcons(next) {
   icons = next;
   for (const image of document.querySelectorAll('img[data-app]')) setLogo(image, image.dataset.app);
 }
+// null: there are new messages, but the page does not count them.
+const hasUnread = (account) => account.state === 'ready' && account.unread !== 0;
 const chatsText = (count) => `${count} unread chat${count === 1 ? '' : 's'}`;
 
 function timeText(at) {
@@ -104,14 +107,20 @@ function renderHome({ messages }) {
       unread === null ? 'New messages' : unread ? chatsText(unread) : 'Nothing new',
       lastAt ? `Last message ${timeText(lastAt)}` : 'No messages since opening',
     ];
-    card.dataset.id = account.id;
-    card.classList.toggle('attention', state === 'signin' || state === 'failed');
+    const open = card.querySelector('.open');
+    const read = card.querySelector('.read');
+    open.dataset.id = account.id;
+    open.classList.toggle('attention', state === 'signin' || state === 'failed');
+    read.hidden = !hasUnread(account);
+    read.dataset.read = account.id;
+    read.setAttribute('aria-label', `Mark as read, ${account.full}`);
     setLogo(card.querySelector('img'), account.app);
     put(card.querySelector('b'), account.name);
     put(card.querySelector('.who small'), account.name === account.appName ? '' : account.appName);
     put(card.querySelector('strong'), text);
     put(card.querySelector('.when'), note);
   });
+  $('read-all').disabled = !accounts.some(hasUnread);
   $('no-messages').hidden = messages.length > 0;
   $('messages').hidden = !messages.length;
   fill($('messages'), 'message', messages, (row, message) => {
@@ -142,13 +151,13 @@ function fitBar() {
 }
 
 function render(state) {
-  const front = ['home', 'send'].includes(state.current) ? state.current : state.loadFailed ? 'failed' : null;
+  const front = ['home', 'send', 'share'].includes(state.current) ? state.current : state.loadFailed ? 'failed' : null;
   const panel = state.phase === 'open' ? front : state.phase;
   accounts = state.accounts;
   for (const id of PANELS) $(id).hidden = id !== panel;
 
-  // The bar with the accounts. The send screen has only one way out: its own buttons.
-  const open = state.phase === 'open' && panel !== 'send';
+  // The bar with the accounts. The two sending screens have one way out: their own buttons.
+  const open = state.phase === 'open' && !['send', 'share'].includes(panel);
   document.body.classList.toggle('blurred', state.blur);
   document.body.dataset.strength = state.settings.strength;
   $('actions').hidden = !open;
@@ -166,6 +175,8 @@ function render(state) {
   $('hello-unlock').hidden = !(state.settings.hello && state.helloAvailable);
   renderSettings(state);
   renderSend(state, panel === 'send' && shown !== 'send');
+  renderShare(state, panel === 'share' && shown !== 'share');
+  $('file-waiting').hidden = !state.fileWaiting;
   fitBar();
 
   if (panel !== shown) {
@@ -180,8 +191,10 @@ function render(state) {
     if (panel === 'home') $('home').focus();
     else if (panel === 'settings') $('pages').querySelector('[aria-current="page"]').focus();
     else if (panel === 'send') focusSend();
+    else if (panel === 'share') oneChat.search.focus();
     else if (panel) $(panel).querySelector('input:enabled, button').focus();
   }
+  renderRead(state);
   if (panel === 'locked' || panel === 'changing') showWait($(panel).querySelector('form'), state.waitSeconds);
 }
 
