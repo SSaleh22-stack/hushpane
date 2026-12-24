@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('lockApp', {
   closeEmail: () => ipcRenderer.invoke('shell:close-email'),
   showPictures: () => ipcRenderer.invoke('shell:show-pictures'),
   markEmail: (unread) => ipcRenderer.invoke('shell:mark-email', unread),
+  chooseDownloads: () => ipcRenderer.invoke('shell:choose-downloads'),
+  openDownloads: () => ipcRenderer.invoke('shell:open-downloads'),
   useFile: (number, keep) => ipcRenderer.invoke('shell:use-file', number, keep),
   openGmail: () => ipcRenderer.invoke('shell:open-gmail'),
   olderMail: () => ipcRenderer.invoke('shell:older-mail'),

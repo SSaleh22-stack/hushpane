@@ -3,12 +3,13 @@
 // account. Everything is in memory only, except the key of each account (see mail-keys.js)
 // and the files that the user opens or saves (see mail-files.js).
 
+const path = require('node:path');
 const { Gmail, TABS } = require('./gmail');
 const { SignIn } = require('./google');
 const { Mailbox } = require('./mailbox');
 const { contentOf, pageOf, readEmail } = require('./email');
 const { sizeText } = require('./files');
-const { canOpen, extensionOf } = require('./mail-files');
+const { canOpen, extensionOf, nameOf } = require('./mail-files');
 
 const ON_HOME = 30; // emails of each account at most
 
@@ -26,7 +27,7 @@ function fileView({ name, size, here, loading, saved }) {
   const end = extensionOf(name).length;
   return {
     name: name.slice(0, name.length - end), end: name.slice(name.length - end), size: size ? sizeText(size) : '',
-    here, opens: canOpen(name), loading, saved: Boolean(saved),
+    here, opens: canOpen(name), loading, saved: saved && nameOf(path.dirname(saved)), // the folder where it is
   };
 }
 
@@ -219,8 +220,8 @@ class Mail {
     this.#changed();
   }
 
-  // Loads a file of the open email and opens it in its Windows program. keep: it goes to
-  // Downloads instead, or is shown there. Returns { error } if that did not work.
+  // Loads a file of the open email and opens it in its Windows program. keep: it goes to the
+  // folder for downloads instead, or is shown there. Returns { error } if that did not work.
   async useFile(number, keep) {
     const open = this.#open;
     const file = open?.files[number];

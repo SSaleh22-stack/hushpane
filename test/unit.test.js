@@ -258,6 +258,23 @@ test('Home keeps the newest 30 messages of each account, newest first, and can f
   assert.equal(inbox.lastAt('telegram'), 0);
 });
 
+test('the folder for downloads is kept, a damaged one is not used, and a reset forgets it', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'whatslock-')), 'lock.json');
+  const store = new PasswordStore(file);
+  assert.equal(store.downloads, '');
+  const folder = path.resolve('My files');
+  store.saveDownloads(folder);
+  store.saveSetting('strength', 'strong');
+  assert.equal(new PasswordStore(file).downloads, folder);
+  for (const bad of ['Downloads', '..', 5, null, {}]) {
+    store.saveDownloads(bad);
+    assert.equal(new PasswordStore(file).downloads, '');
+  }
+  store.saveDownloads(folder);
+  store.clear();
+  assert.equal(new PasswordStore(file).downloads, '');
+});
+
 test('the top bar is as high in the app as on its page, and the Windows buttons have its colour', () => {
   const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'src', name), 'utf8');
   const [app, css] = [read('main.js'), read('shell/shell.css')];

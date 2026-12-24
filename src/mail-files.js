@@ -1,6 +1,7 @@
 'use strict';
 // The files of an email on this PC: a copy that opens in its Windows program, or one that
-// stays in Downloads. A copy is for reading only, and it is deleted when the app closes.
+// stays in the folder for downloads. A copy is for reading only, and it is deleted when the
+// app closes.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -52,6 +53,7 @@ async function write(folder, name, bytes) {
 // The mark that browsers put on a file from the internet. Windows then warns before it runs
 // something, and Office opens it in its protected view.
 const mark = (file) => fs.promises.writeFile(`${file}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n');
+const nameOf = (folder) => path.basename(folder) || folder; // "D:\" has no other name
 const shown = (message) => Object.assign(new Error(message), { shown: message });
 
 class MailFiles {
@@ -60,7 +62,7 @@ class MailFiles {
   #openPath;
   #showItem;
 
-  // temp: a folder only for the copies. openPath: opens a file in its program, and returns
+  // temp: a folder only for the copies. downloads: gives the folder for what is saved. openPath: opens a file in its program, and returns
   // what went wrong. showItem: shows a file in its folder.
   constructor({ temp, downloads, openPath, showItem }) {
     this.#temp = temp;
@@ -86,8 +88,9 @@ class MailFiles {
 
   // Returns where it is.
   async save(name, bytes) {
+    const folder = this.#downloads();
     let file;
-    try { file = await write(this.#downloads, name, bytes); } catch { throw shown('This file could not be saved in Downloads.'); }
+    try { file = await write(folder, name, bytes); } catch { throw shown(`This file could not be saved in ${nameOf(folder)}. You can choose another folder in Settings, General.`); }
     await mark(file).catch(() => {}); // a disk that has no place for it
     return file;
   }
@@ -115,4 +118,4 @@ class MailFiles {
   }
 }
 
-module.exports = { DAY, MailFiles, canOpen, extensionOf, safeName };
+module.exports = { DAY, MailFiles, canOpen, extensionOf, nameOf, safeName };

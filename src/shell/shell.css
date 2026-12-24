@@ -274,7 +274,7 @@ button.flat:disabled { color: var(--soft); background: none; }
 .file b { display: flex; justify-content: left; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .file b span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .file b span:last-child { flex-shrink: 0; }
-.file small { display: block; font-size: 12px; font-weight: 400; color: var(--soft); white-space: nowrap; }
+.file small { display: block; font-size: 12px; font-weight: 400; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .file .keep { flex-shrink: 0; width: 44px; justify-content: center; border-left: 1px solid var(--line); }
 @media (max-height: 600px) { #email-files { max-height: 66px; } }
 #email-open > #email-body { flex: 1 1 0; min-height: 60px; margin-right: 16px; }
@@ -442,6 +442,8 @@ dialog::backdrop { background: var(--shade); }
 .option > span:first-of-type { flex: 1 1 0; min-width: 0; display: grid; gap: 2px; }
 .option b { font-weight: 600; }
 .option > button { flex-shrink: 0; }
+.option:has(#downloads) { gap: 12px; }
+#downloads { color: var(--text); overflow-wrap: anywhere; }
 small { font-size: 14px; color: var(--soft); }
 label.option { cursor: pointer; }
 .option > input { align-self: flex-start; width: 22px; height: 22px; margin: 1px 2px 0 0; }

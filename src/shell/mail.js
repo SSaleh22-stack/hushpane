@@ -120,16 +120,16 @@ function drawEmails({ emails, older, filter, tab, tabs, loading, marking }) {
 const KEEP = { save: 'M10 3v9.5M6 8.8l4 4 4-4M3.5 16.5h13', show: 'M2.8 4.5h5l1.7 2h7.7v9.3H2.8z' };
 // Each file is a button that opens it, with one beside it that saves it. What cannot be
 // opened from here is saved by both.
-function drawFiles(files) {
+function drawFiles(files, folder) {
   $('email-files').hidden = !files.length;
   fill($('email-files'), 'email-file', files.map((file, i) => ({ ...file, id: String(i) })), (box, file) => {
     const { name, end, size, here, opens, loading, saved } = file;
     const [use, keep] = box.children;
     const [own, last] = use.querySelectorAll('b span');
-    const saves = saved ? 'Show in Downloads' : 'Save in Downloads';
+    const saves = saved ? `Show in ${saved}` : `Save in ${folder}`;
     put(own, name);
     put(last, end);
-    put(use.querySelector('small'), loading ? 'Loading…' : !here ? 'Only in Gmail' : saved ? 'Saved in Downloads' : size);
+    put(use.querySelector('small'), loading ? 'Loading…' : !here ? 'Only in Gmail' : saved ? `Saved in ${saved}` : size);
     use.title = !here ? 'Open the email in Gmail' : opens ? 'Open' : saves;
     use.setAttribute('aria-label', `${use.title}: ${name}${end}`);
     box.setAttribute('aria-busy', String(loading));
@@ -141,7 +141,7 @@ function drawFiles(files) {
   });
 }
 
-function drawEmail(open, tab) {
+function drawEmail(open, tab, folder) {
   const id = open && `${open.account} ${open.email}`;
   const before = lastOpen;
   lastOpen = id;
@@ -167,7 +167,7 @@ function drawEmail(open, tab) {
   $('email-problem').hidden = open.status === 'shown';
   put($('email-problem'), open.status === 'loading' ? 'Loading the email…' : open.problem);
   $('email-pictures').hidden = open.pictures !== 'hidden';
-  drawFiles(open.files);
+  drawFiles(open.files, folder);
   $('email-body').hidden = open.status !== 'shown';
   if (id !== before) $('email-open').focus();
 }
@@ -186,7 +186,7 @@ function renderMail(state, front) {
   drawAccounts(state.mailbox);
   drawTabs(state.mailbox);
   drawEmails(state.mailbox);
-  drawEmail(state.mailbox.open, state.mailbox.tab);
+  drawEmail(state.mailbox.open, state.mailbox.tab, state.downloads.name);
   placeBody();
 }
 

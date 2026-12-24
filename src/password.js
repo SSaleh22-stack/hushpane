@@ -3,6 +3,7 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const path = require('node:path');
 const { promisify } = require('node:util');
 const { readAccounts } = require('./accounts');
 const { isAllowed, readSettings } = require('./settings');
@@ -118,6 +119,17 @@ class PasswordStore {
 
   saveAccounts(accounts) {
     this.data = { ...this.data, accounts };
+    this.#write();
+  }
+
+  // The folder for downloads that the user chose. Nothing means the one of Windows.
+  get downloads() {
+    const { downloads } = this.data;
+    return typeof downloads === 'string' && path.isAbsolute(downloads) ? downloads : '';
+  }
+
+  saveDownloads(downloads) {
+    this.data = { ...this.data, downloads };
     this.#write();
   }
 

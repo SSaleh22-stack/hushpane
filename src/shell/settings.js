@@ -81,9 +81,9 @@ const BLUR_NOTES = {
   on: 'On from the start, also with one screen. If you turn it off at the top, it comes back when you open the app again or connect another screen.',
 };
 
-function renderSettings({ phase, settings, helloAvailable, quickLockTaken, update }) {
+function renderSettings({ phase, settings, helloAvailable, quickLockTaken, update, downloads }) {
   if (phase !== 'settings') {
-    for (const id of ['names', 'loud']) $(id).replaceChildren(); // so no names stay behind
+    for (const id of ['names', 'loud', 'downloads']) $(id).replaceChildren(); // so no names stay behind
     return;
   }
   renderAccounts();
@@ -93,6 +93,7 @@ function renderSettings({ phase, settings, helloAvailable, quickLockTaken, updat
     if (!saving) option.checked = option.type === 'radio' ? option.value === String(value) : value;
     option.disabled = saving || (option.dataset.setting === 'hello' && !helloAvailable && !settings.hello);
   }
+  put($('downloads'), downloads.path);
   put($('blur-note'), BLUR_NOTES[settings.blur]);
   put($('quick-note'), quickLockTaken
     ? 'Not working now: another program uses these keys.'
@@ -108,6 +109,12 @@ $('update-ready').addEventListener('click', () => { showPage('updates'); app.ope
 $('close-settings').addEventListener('click', () => app.closeSettings());
 $('change').addEventListener('click', () => app.startChange());
 $('open-reset').addEventListener('click', () => $('reset').showModal());
+for (const [id, action] of [['choose-downloads', () => app.chooseDownloads()], ['open-downloads', () => app.openDownloads()]]) {
+  $(id).addEventListener('click', async () => {
+    pageError.textContent = '';
+    try { pageError.textContent = (await action()).error ?? ''; } catch { pageError.textContent = 'Something went wrong. Please try again.'; }
+  });
+}
 $('open-project').addEventListener('click', () => app.openProject());
 $('check-update').addEventListener('click', () => app.checkUpdate());
 $('update-now').addEventListener('click', () => app.update());

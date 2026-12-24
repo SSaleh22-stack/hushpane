@@ -20,7 +20,7 @@ const { Files, pathsIn } = require('./files');
 const { ADDRESSES, readClient } = require('./google');
 const { Inbox } = require('./inbox');
 const { Mail } = require('./mail');
-const { DAY, MailFiles } = require('./mail-files');
+const { DAY, MailFiles, nameOf } = require('./mail-files');
 const { MailKeys } = require('./mail-keys');
 const { MailNotices } = require('./mail-notices');
 const { MailView, SCHEME } = require('./mail-view');
@@ -99,6 +99,7 @@ let listed = null; // the chats that a sending screen shows: { account, chats }
 let listing = 0; // counts the lists that were asked for: only the last one is used
 let mail = null;
 let mailFiles = null;
+let choosing = false; // the window for the folder for downloads is open
 let mailPlace = null; // where the window has room for the open email
 let clickedEmail = null; // from a notification, while the app is locked
 let wasPrivate = true;
@@ -181,6 +182,9 @@ function mailState() {
   };
 }
 
+// The folder for files that the user saves.
+const downloads = () => store.downloads || app.getPath('downloads');
+
 function shellState() {
   const { blur, reason } = blurSwitch.apply(screenStatus());
   const unlocked = ['open', 'settings'].includes(phase);
@@ -190,6 +194,7 @@ function shellState() {
     mail: mailState(),
     mailbox: phase === 'open' && current === MAIL ? mail.view : null,
     canMail: mail.possible,
+    downloads: unlocked ? { name: nameOf(downloads()), path: phase === 'settings' ? downloads() : '' } : null,
     connecting: unlocked ? mail.signingIn : null,
     messages: phase === 'open' && current === HOME ? [...mail.news, ...inbox.messages] : [],
     sending: phase === 'open' && current === SEND ? sender.state : null,
@@ -406,6 +411,7 @@ function matchAccounts() {
       inFront: () => phase === 'open' && current === id,
       inUse: () => [sender.account, reader.account, files.account].includes(id),
       changed: () => { sync(); focusContent(); },
+      downloads,
     });
     chats[id].prepareSession();
   }
@@ -533,6 +539,32 @@ function registerIpc() {
     }
     return {};
   }));
+
+  // Windows shows its own window to choose the folder.
+  handle('shell:choose-downloads', async () => {
+    if (phase !== 'settings') return { error: 'Unlock the app first.' };
+    if (choosing) return {};
+    const startedAt = lockCount;
+    choosing = true;
+    try {
+      const { filePaths: [folder] = [] } = await dialog.showOpenDialog(win, { title: 'Choose a folder for downloads', buttonLabel: 'Use this folder', defaultPath: downloads(), properties: ['openDirectory'] });
+      if (!folder || lockCount !== startedAt) return {};
+      try {
+        fs.rmdirSync(fs.mkdtempSync(path.join(folder, 'hushpane-'))); // is it possible to save there?
+      } catch {
+        return { error: 'Windows does not let Hushpane save files in this folder. Please choose another one.' };
+      }
+      store.saveDownloads(folder);
+      sync();
+      return {};
+    } finally {
+      choosing = false;
+    }
+  });
+  handle('shell:open-downloads', async () => {
+    if (phase !== 'settings') return {};
+    return (await shell.openPath(downloads())) ? { error: 'Windows could not open this folder. Please choose another one.' } : {};
+  });
 
   handle('shell:change', (current, next) => exclusive(async () => {
     if (phase !== 'changing') return { error: 'Unlock the app first.' };
@@ -893,7 +925,7 @@ function start() {
   try { client = readClient(fs.readFileSync(path.join(__dirname, 'google-app.json'), 'utf8')); } catch { /* not in this copy */ }
   mailFiles = new MailFiles({
     temp: path.join(app.getPath('temp'), 'hushpane-mail'),
-    downloads: app.getPath('downloads'),
+    downloads,
     openPath: (file) => shell.openPath(file),
     showItem: (file) => shell.showItemInFolder(file),
   });

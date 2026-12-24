@@ -96,6 +96,8 @@ const opened = []; // addresses for the normal browser
 const programs = []; // files that were opened in their program
 const links = new Map(); // shortcuts in Windows, by their file
 const schemes = [];
+// What the user chooses in the windows of Windows itself.
+const dialog = withRest({ asked: [], folder: '', showOpenDialog: async (_window, options) => { dialog.asked.push(options); return { canceled: !dialog.folder, filePaths: dialog.folder ? [dialog.folder] : [] }; } });
 const theme = events({ shouldUseDarkColors: false });
 
 const electron = {
@@ -106,7 +108,7 @@ const electron = {
   BrowserWindow, Notification, WebContentsView,
   Menu: withRest({ buildFromTemplate: () => ({ popup() {} }) }),
   Tray: class { constructor() { return withRest(new EventEmitter()); } },
-  autoUpdater: events(), dialog: withRest({}), globalShortcut: withRest({ register: () => true }),
+  autoUpdater: events(), dialog, globalShortcut: withRest({ register: () => true }),
   ipcMain: Object.assign(new EventEmitter(), { handle: (channel, action) => handlers.set(channel, action) }),
   nativeTheme: theme,
   powerMonitor: events({ getSystemIdleTime: () => 0 }),
@@ -124,4 +126,4 @@ const electron = {
 const place = require.resolve('electron');
 require.cache[place] = { id: place, filename: place, loaded: true, exports: electron };
 
-module.exports = { electron, folder, fromPartition, handlers, links, notifications, opened, programs, schemes, views };
+module.exports = { dialog, electron, folder, fromPartition, handlers, links, notifications, opened, programs, schemes, views };

@@ -9,6 +9,7 @@
 - You sign in on Google's page in your own browser. The key for each account is encrypted by Windows, and removing the account ends the access at Google
 - The blur, the lock and hidden notifications also cover your emails. Pictures stay hidden until you ask for them, so senders cannot see that you opened an email
 - Files in an email open with one click in their Windows program, or go to Downloads
+- Settings, General shows the folder for downloads, and you can choose another one
 - Mark as read also works for emails: a whole tab, for all accounts or for one, or only one email
 - Settings, Privacy now says how to allow screenshots of Hushpane
 - The new logo is also in the Start menu, on the taskbar and in the list of installed apps in Windows

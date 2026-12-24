@@ -40,9 +40,9 @@ class ChatPage {
 
   // window: the window it is shown in. inFront: is the user looking at this page?
   // inUse: is the app sending from it or marking its chats as read?
-  // changed: called when the page fails or recovers.
-  constructor({ kind, name, startUrl, partition, css, signs, parts }, { window, inFront, inUse, changed }) {
-    Object.assign(this, { kind, name, startUrl, partition, css, signs, parts, window, inFront, inUse, changed });
+  // changed: called when the page fails or recovers. downloads: gives the folder for downloads.
+  constructor({ kind, name, startUrl, partition, css, signs, parts }, { window, inFront, inUse, changed, downloads }) {
+    Object.assign(this, { kind, name, startUrl, partition, css, signs, parts, window, inFront, inUse, changed, downloads });
     this.#start = new URL(startUrl);
     this.view = null;
     this.loadFailed = false;
@@ -79,6 +79,9 @@ class ChatPage {
     });
     own.setPermissionCheckHandler((_contents, permission, origin) =>
       URL.canParse(origin) && new URL(origin).origin === this.#start.origin && ALLOWED_PERMISSIONS.has(permission));
+    // Windows asks where to save each file, and starts in the folder from Settings.
+    own.removeAllListeners('will-download'); // of the same account before
+    own.on('will-download', (_event, item) => item.setSaveDialogOptions({ defaultPath: path.join(this.downloads(), item.getFilename()) }));
   }
 
   owns(contents) { return Boolean(this.view) && contents === this.view.webContents; }

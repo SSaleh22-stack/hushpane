@@ -40,7 +40,7 @@ New versions are found inside the app. Each one is signed, and the app refuses f
 - Google gives Hushpane a key for each account. Windows encrypts it for your Windows user. When you remove the account in Settings, Hushpane deletes the key and ends the access at Google. That also signs out Hushpane on your other PCs with the same Gmail account.
 - Emails are only kept in memory and never saved on the PC, except the files that you open or save. Once a minute, Hushpane asks Google whether anything is new.
 - An email can run no code. Pictures from the internet stay hidden until you ask for them, because they tell the sender that you opened the email. Links open in your normal browser.
-- Click a file in an email to open it in its Windows program. For that, Windows needs a copy on the disk. It is for reading only, and Hushpane deletes it when it closes, or at its next start if the file was still in use. The arrow saves the file in Downloads, where it stays.
+- Click a file in an email to open it in its Windows program. For that, Windows needs a copy on the disk. It is for reading only, and Hushpane deletes it when it closes, or at its next start if the file was still in use. The arrow saves the file in your Downloads folder, where it stays. You can choose another folder in Settings, General.
 - Files that could run something, such as programs and web pages, can be saved but not opened from an email.
 - To answer, open the email in Gmail.
 

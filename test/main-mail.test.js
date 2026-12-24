@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { FakeGoogle } = require('./fake-google');
-const { folder, fromPartition, handlers, links, notifications, opened, programs, schemes, views } = require('./fake-electron');
+const { dialog, folder, fromPartition, handlers, links, notifications, opened, programs, schemes, views } = require('./fake-electron');
 
 const PASSWORD = 'sample-pass-1';
 const SHELL = pathToFileURL(path.join(__dirname, '..', 'src', 'shell', 'index.html')).href;
@@ -162,7 +162,7 @@ test('a file opens only from the open email, and its copy is gone after a reset 
   await look();
   await until(async () => (await state()).mailbox.emails.some(({ email }) => email === 'b9'), 'the email');
   await call('open-email', 'gmail-2', 'b9');
-  assert.deepEqual((await state()).mailbox.open.files, [{ name: 'Slides', end: '.pdf', size: '6 bytes', here: true, opens: true, loading: false, saved: false }]);
+  assert.deepEqual((await state()).mailbox.open.files, [{ name: 'Slides', end: '.pdf', size: '6 bytes', here: true, opens: true, loading: false, saved: '' }]);
   assert.deepEqual(await call('use-file', 0), {});
   assert.equal(programs.length, 1);
   assert.ok(programs[0].startsWith(path.join(folder, 'hushpane-mail')) && fs.existsSync(programs[0]));
@@ -170,6 +170,47 @@ test('a file opens only from the open email, and its copy is gone after a reset 
   assert.equal(await call('use-file', 0), undefined, 'not from another place');
   require('electron').app.emit('will-quit');
   assert.equal(fs.existsSync(programs[0]), false);
+  await call('show', 'mail');
+  await call('open-email', 'gmail', 'a1');
+});
+
+test('Settings shows the folder for downloads, and another one counts for emails and chats', async () => {
+  const chosen = path.join(folder, 'My files');
+  fs.mkdirSync(chosen);
+  assert.deepEqual(await call('choose-downloads'), { error: 'Unlock the app first.' }, 'only from Settings');
+  assert.deepEqual((await state()).downloads, { name: path.basename(folder), path: '' });
+  await call('open-settings');
+  assert.deepEqual((await state()).downloads, { name: path.basename(folder), path: folder });
+
+  assert.deepEqual(await call('choose-downloads'), {}, 'cancelled');
+  assert.deepEqual([dialog.asked.at(-1).defaultPath, (await state()).downloads.path], [folder, folder]);
+  dialog.folder = path.join(folder, 'not there');
+  assert.match((await call('choose-downloads')).error, /does not let Hushpane save files/);
+  assert.equal((await state()).downloads.path, folder);
+  dialog.folder = chosen;
+  assert.deepEqual(await call('choose-downloads'), {});
+  assert.deepEqual((await state()).downloads, { name: 'My files', path: chosen });
+  assert.deepEqual(fs.readdirSync(chosen), [], 'the test for it leaves nothing');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'lock.json'), 'utf8')).downloads, chosen);
+  assert.deepEqual(await call('open-downloads'), {});
+  assert.equal(programs.at(-1), chosen);
+
+  const wanted = [];
+  for (const id of ['whatsapp', 'telegram']) {
+    const own = fromPartition(`persist:${id}`);
+    assert.equal(own.listenerCount('will-download'), 1);
+    own.emit('will-download', {}, { getFilename: () => 'Photo.jpg', setSaveDialogOptions: ({ defaultPath }) => wanted.push(defaultPath) });
+  }
+  assert.deepEqual(wanted, [path.join(chosen, 'Photo.jpg'), path.join(chosen, 'Photo.jpg')]);
+
+  await call('close-settings');
+  await call('show', 'mail');
+  await call('open-email', 'gmail-2', 'b9');
+  assert.deepEqual(await call('use-file', 0, true), {});
+  assert.deepEqual([fs.readdirSync(chosen), (await state()).mailbox.open.files[0].saved], [['Slides.pdf'], 'My files']);
+  main.quickLock();
+  assert.equal((await state()).downloads, null, 'not on the lock screen');
+  await call('unlock', PASSWORD);
   await call('show', 'mail');
   await call('open-email', 'gmail', 'a1');
 });
