@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { PasswordStore } = require('../src/password');
-const { addAccount, changeAccount, fullName, hasTwin, readAccounts } = require('../src/accounts');
+const { addAccount, changeAccount, fullName, hasPage, hasTwin, isChat, readAccounts } = require('../src/accounts');
 const { Files, kindOf, pathsIn, sizeText } = require('../src/files');
 const { Inbox } = require('../src/inbox');
 const { Reader } = require('../src/reader');
@@ -235,6 +235,11 @@ test('accounts: five in each app, with names, and nothing else gets in', () => {
   assert.equal(addAccount(full, 'telegram', 'News').id, 'telegram-3');
   // The first place is free again after removing the first account.
   assert.equal(addAccount(accounts.filter((account) => account.id !== 'whatsapp'), 'whatsapp', 'New').id, 'whatsapp');
+  // Outlook comes last. Its accounts are pages, but not chats.
+  const { id: work, accounts: more } = addAccount(accounts, 'outlook', 'Work');
+  assert.deepEqual([work, more.at(-1).id, readAccounts(more).length], ['outlook', 'outlook', 5]);
+  assert.deepEqual(['whatsapp-2', 'telegram', 'gmail', 'outlook-3'].map((one) => [isChat(one), hasPage(one)]), [[true, true], [true, true], [false, false], [false, true]]);
+  assert.deepEqual(readAccounts([{ id: 'outlook', name: 'Work' }]), [...readAccounts(), { id: 'outlook', name: 'Work' }], 'one chat account is always there');
   const quiet = changeAccount(accounts, 'telegram-2', { quiet: true });
   assert.deepEqual(readAccounts(JSON.parse(JSON.stringify(quiet))).map((account) => account.quiet), [undefined, undefined, undefined, true]);
   assert.deepEqual(changeAccount(quiet, 'telegram-2', { name: 'Shop' }).at(-1), { id: 'telegram-2', name: 'Shop', quiet: true });
@@ -285,6 +290,8 @@ test('the top bar is as high in the app as on its page, and the Windows buttons 
   const [app, css] = [read('main.js'), read('shell/shell.css')];
   const [, height] = /const BAR_HEIGHT = (\d+);/.exec(app);
   assert.match(css, new RegExp(`grid-template-rows: ${height}px 1fr;`));
+  const [, line] = /const LINE_HEIGHT = (\d+);/.exec(read('chat-page.js'));
+  assert.match(css, new RegExp(`#sign-in \\{ height: ${line}px;`));
   const [, light, dark] = /--frame: light-dark\((#\w+), (#\w+)\);/.exec(css);
   const colours = [...app.matchAll(/color: '(#\w+)', symbolColor/g)].map(([, colour]) => colour);
   assert.deepEqual(colours, [dark, light]);

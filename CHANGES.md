@@ -5,6 +5,8 @@
 - Gmail: the emails of up to five Gmail accounts in one list, newest first, behind the new Mail button. Add an account in Settings, Accounts
 - Home has a new look: a column for each account with its newest messages, and one for Mail with the unread emails
 - The top bar has a new look: the accounts are in the middle, and blur, settings and lock are together at the right
+- Outlook for work and school accounts: Outlook on the web as a page of its own, with the lock, the blur and a button at the top. Up to five accounts. Add one in Settings, Accounts
+- While you sign in to Outlook, a line at the top shows the address of the page, so you know where you type your password
 - Mail is laid out like Gmail and has its tabs: Primary, Promotions, Social, Updates and Forums. A tab before them, All mails, shows everything in the inbox. Only emails in Primary count as unread on Home and show a notification
 - Write emails, reply to one person or to all, and attach files. The email you are writing stays while Hushpane is locked
 - A bell at the top mutes the sound of notifications. Calls still ring

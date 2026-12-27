@@ -1,6 +1,6 @@
 'use strict';
-// One account inside the window: the official web page of its chat app, its own sign-in
-// on this PC, and what that page may do.
+// One account inside the window: the official web page of its app, its own sign-in on this
+// PC, and what that page may do.
 
 const path = require('node:path');
 const { app, Menu, WebContentsView, nativeTheme, session, shell } = require('electron');
@@ -16,6 +16,15 @@ function openOutside(url) {
   if (['https:', 'http:', 'mailto:'].includes(protocol)) shell.openExternal(url).catch(() => {}); // no program for it
 }
 
+// The end of an address says whose page it is, so a very long one loses its beginning.
+const MAX_ADDRESS = 60;
+const addressOf = (url) => {
+  const { host } = new URL(url);
+  return host.length > MAX_ADDRESS ? `…${host.slice(-MAX_ADDRESS)}` : host;
+};
+
+// The line with the address, above a sign-in page. Also in shell.css.
+const LINE_HEIGHT = 60;
 // How long a page may take to start before Home stops calling it "loading".
 const START_TIME = 30_000;
 // How soon after a message the page's unread number must have changed.
@@ -30,38 +39,55 @@ const ANSWER_TIME = 60_000;
 const WORK_SIZE = { width: 1200, height: 5000 };
 
 class ChatPage {
-  #start;
   #sent = '';
   #openedAt = 0;
-  #report = { state: 'loading', unread: 0 };
+  #report = { state: 'loading', unread: 0, uncounted: false };
   #countWorks = false; // true once the page has given a number above zero
   #working = 0; // how many things the app is doing on the page now
   #enlarged = null; // null: not known, for a new page
+  #signingIn = false; // on the way from the sign-in page back to its own page
 
   // window: the window it is shown in. inFront: is the user looking at this page?
   // inUse: is the app sending from it or marking its chats as read?
   // changed: called when the page fails or recovers. downloads: gives the folder for downloads.
-  constructor({ kind, name, startUrl, partition, css, signs, parts }, { window, inFront, inUse, changed, downloads }) {
-    Object.assign(this, { kind, name, startUrl, partition, css, signs, parts, window, inFront, inUse, changed, downloads });
-    this.#start = new URL(startUrl);
+  // origins and signIn are only for an app that signs in on a page of another site: where its
+  // own pages are, and where that sign-in begins.
+  constructor({ kind, name, startUrl, partition, css, signs, parts, origins, signIn }, { window, inFront, inUse, changed, downloads }) {
+    Object.assign(this, { kind, name, startUrl, partition, css, signs, parts, signIn, window, inFront, inUse, changed, downloads });
+    const { origin, pathname } = new URL(startUrl);
+    this.origins = origins ?? [origin];
+    this.path = origins ? '/' : pathname;
+    this.address = ''; // of the page that is open, if it is not the app's own: to show it to the user
     this.view = null;
     this.loadFailed = false;
     this.fullscreen = false;
   }
 
-  // The page's own address: the same site, and the same part of it.
-  #isOwn(url) {
+  // The app's own pages: the same site, and the same part of it.
+  isOwn(url) {
     try {
       const { origin, pathname } = new URL(url);
-      return origin === this.#start.origin && pathname.startsWith(this.#start.pathname);
+      return this.origins.includes(origin) && pathname.startsWith(this.path);
     } catch {
       return false;
     }
   }
 
-  // The page's other addresses are of no use in a browser that is not signed in.
+  // An organization can have a sign-in page of its own, at any address. Microsoft's page sends
+  // the user there and back. So other pages may open only from there on, until the app's own
+  // page is back, and the window shows their address all that time.
+  #mayOpen(url) {
+    if (this.isOwn(url)) return true;
+    if (!this.signIn || !URL.canParse(url)) return false;
+    const { origin, protocol } = new URL(url);
+    if (origin === this.signIn) this.#signingIn = true;
+    return origin === this.signIn || (this.#signingIn && protocol === 'https:');
+  }
+
+  // The other addresses of a chat page are of no use in a browser that is not signed in. But
+  // an email can have a link to a page of Outlook, like someone's booking page.
   #openOutside(url) {
-    if (!URL.canParse(url) || new URL(url).origin !== this.#start.origin) openOutside(url);
+    if (this.signIn || !URL.canParse(url) || !this.origins.includes(new URL(url).origin)) openOutside(url);
   }
 
   prepareSession() {
@@ -73,12 +99,12 @@ class ChatPage {
     );
     own.setPermissionRequestHandler((contents, permission, done, details) => {
       done(this.owns(contents)
-        && this.#isOwn(details.requestingUrl)
+        && this.isOwn(details.requestingUrl)
         && ALLOWED_PERMISSIONS.has(permission)
         && (permission !== 'media' || this.inFront()));
     });
     own.setPermissionCheckHandler((_contents, permission, origin) =>
-      URL.canParse(origin) && new URL(origin).origin === this.#start.origin && ALLOWED_PERMISSIONS.has(permission));
+      URL.canParse(origin) && this.origins.includes(new URL(origin).origin) && ALLOWED_PERMISSIONS.has(permission));
     // Windows asks where to save each file, and starts in the folder from Settings.
     own.removeAllListeners('will-download'); // of the same account before
     own.on('will-download', (_event, item) => item.setSaveDialogOptions({ defaultPath: path.join(this.downloads(), item.getFilename()) }));
@@ -92,6 +118,8 @@ class ChatPage {
     this.fullscreen = false;
     this.#sent = '';
     this.#enlarged = null;
+    this.#signingIn = false;
+    this.address = '';
     this.#restart();
     this.view = new WebContentsView({
       webPreferences: {
@@ -120,7 +148,7 @@ class ChatPage {
     });
     for (const event of ['will-navigate', 'will-redirect']) {
       contents.on(event, (details) => {
-        if (!details.isMainFrame || this.#isOwn(details.url)) return;
+        if (!details.isMainFrame || this.#mayOpen(details.url)) return;
         details.preventDefault();
         if (event === 'will-navigate') this.#openOutside(details.url);
       });
@@ -129,6 +157,13 @@ class ChatPage {
       if (!details.isMainFrame || details.isSameDocument) return;
       this.loadFailed = false;
       this.#restart();
+    });
+    contents.on('did-navigate', (_event, url) => {
+      if (!this.signIn) return;
+      const own = this.isOwn(url);
+      if (own) this.#signingIn = false;
+      this.address = own ? '' : addressOf(url);
+      this.changed();
     });
     contents.on('did-fail-load', (_event, code, _text, _url, isMainFrame) => {
       if (!isMainFrame || code === -3) return; // -3: replaced by another load
@@ -157,14 +192,17 @@ class ChatPage {
 
   #restart() {
     this.#openedAt = Date.now();
-    this.#report = { state: 'loading', unread: 0 };
+    this.#report = { state: 'loading', unread: 0, uncounted: false };
     this.#countWorks = false;
   }
 
   // What the page says about itself. It is only a web page, so nothing else gets through.
-  report({ state, unread } = {}) {
+  // unread is null when something new has come but the page does not say how much. uncounted:
+  // the place where the page shows its number is not open.
+  report({ state, unread, uncounted } = {}) {
     if (!['loading', 'signin', 'ready'].includes(state)) return;
-    this.#report = { state, unread: Number.isInteger(unread) && unread > 0 ? Math.min(unread, 9999) : 0 };
+    const count = Number.isInteger(unread) && unread > 0 ? Math.min(unread, 9999) : 0;
+    this.#report = { state, unread: unread === null ? null : count, uncounted: uncounted === true };
     if (this.#report.unread) this.#countWorks = true;
   }
 
@@ -172,11 +210,12 @@ class ChatPage {
   // better no number than a wrong one.
   summary(lastMessageAt = 0) {
     if (this.loadFailed) return { state: 'failed', unread: 0 };
-    const { state, unread } = this.#report;
+    if (this.address) return { state: 'signin', unread: 0 };
+    const { state, unread, uncounted } = this.#report;
     if (state === 'loading' && Date.now() - this.#openedAt > START_TIME) return { state: 'unknown', unread: 0 };
     if (state !== 'ready') return { state, unread: 0 };
-    const uncounted = lastMessageAt > this.#openedAt && Date.now() - lastMessageAt > COUNT_TIME && !this.#countWorks;
-    return { state, unread: uncounted ? null : unread };
+    const missed = lastMessageAt > this.#openedAt && Date.now() - lastMessageAt > COUNT_TIME && !this.#countWorks;
+    return { state, unread: missed ? null : unread, ...(uncounted && { uncounted }) };
   }
 
   // --- Send to several chats, files from Windows, and Mark as read ------------------
@@ -254,7 +293,7 @@ class ChatPage {
   place(barHeight) {
     if (!this.view) return;
     const front = this.inFront() && !this.loadFailed;
-    const top = this.fullscreen ? 0 : barHeight;
+    const top = this.fullscreen ? 0 : barHeight + (this.address ? LINE_HEIGHT : 0);
     const { width, height } = this.window().getContentBounds();
     this.view.setBounds({ x: 0, y: top, width, height: Math.max(height - top, 0) });
     const enlarge = !front && (this.#working > 0 || this.inUse());

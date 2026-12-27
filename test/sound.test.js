@@ -21,7 +21,7 @@ function openPage(tone, sound = 'own') {
   const channels = {};
   const privacy = { blur: false, strength: 'normal', away: false, working: false, private: false, quiet: false, sound, account: '' };
   const window = {
-    addEventListener() {}, setInterval() {}, console, performance: { now: () => page.now }, DOMException, Event, EventTarget,
+    addEventListener() {}, setInterval() {}, console, location: new URL('https://chat.example/'), performance: { now: () => page.now }, DOMException, Event, EventTarget,
     Document: class { get hidden() { return false; } get visibilityState() { return 'visible'; } hasFocus() { return true; } },
     HTMLMediaElement: class {
       constructor(src, loop = false) { Object.assign(this, { src, loop, autoplay: false, stops: 0 }); }

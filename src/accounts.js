@@ -2,15 +2,17 @@
 // The list of accounts: up to five in each app. Each has a fixed id, which also names the place
 // on this PC where its sign-in is kept.
 
-const APPS = { whatsapp: 'WhatsApp', telegram: 'Telegram', gmail: 'Gmail' };
-const CHATS = ['whatsapp', 'telegram']; // the others have no web page of their own in the app
-const MOST = 5; // in each app; also in shell/settings.js. Every chat account is a page that stays open.
+const APPS = { whatsapp: 'WhatsApp', telegram: 'Telegram', gmail: 'Gmail', outlook: 'Outlook' };
+const CHATS = ['whatsapp', 'telegram'];
+const MOST = 5; // in each app; also in shell/settings.js
 const MAX_NAME = 20;
 
 const idsOf = (app) => Array.from({ length: MOST }, (_, i) => (i ? `${app}-${i + 1}` : app));
 const ALL_IDS = Object.keys(APPS).flatMap(idsOf);
 const appOf = (id) => id.split('-')[0];
 const isChat = (id) => CHATS.includes(appOf(id));
+// These accounts are a web page that stays open. The others, Gmail, are only a list of emails.
+const hasPage = (id) => isChat(id) || appOf(id) === 'outlook';
 
 function cleanName(name) {
   return typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME).trim() : '';
@@ -50,5 +52,5 @@ const fullName = ({ id, name }) => (name === APPS[appOf(id)] ? name : `${name} (
 const hasTwin = (accounts, id) => accounts.some((account) => account.id !== id && appOf(account.id) === appOf(id));
 
 module.exports = {
-  ALL_IDS, APPS, addAccount, appOf, changeAccount, cleanName, fullName, hasTwin, isChat, readAccounts,
+  ALL_IDS, APPS, addAccount, appOf, changeAccount, cleanName, fullName, hasPage, hasTwin, isChat, readAccounts,
 };

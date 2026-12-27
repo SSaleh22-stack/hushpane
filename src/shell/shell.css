@@ -142,6 +142,7 @@ button.flat:disabled { color: var(--soft); background: none; }
 .column[data-app="whatsapp"] { --tile: #167a43; --sign: light-dark(#167a43, #7fd3a3); --head: light-dark(#ddf1e4, #1b3a2a); }
 .column[data-app="telegram"] { --tile: #1f6fa8; --sign: light-dark(#1f6fa8, #8cc3ee); --head: light-dark(#dcebf7, #1b3549); }
 .column[data-app="gmail"] { --tile: #a8432f; --sign: light-dark(#a8432f, #f2a999); --head: light-dark(#f8e4df, #45291f); }
+.column[data-app="outlook"] { --tile: #6a4bb0; --sign: light-dark(#6a4bb0, #c3aef5); --head: light-dark(#ebe5f8, #312650); }
 .column header { flex-shrink: 0; min-height: 64px; padding: 6px; display: flex; align-items: center; background: var(--head); }
 .column header button { height: 52px; color: var(--text); background: none; border: 0; border-radius: 9px; }
 .column header button:hover { background: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .08)); }
@@ -351,6 +352,11 @@ main { min-height: 0; }
 .split { height: 100%; display: flex; }
 .split form { width: 480px; flex-shrink: 0; padding: 24px 72px; align-content: center; overflow: auto; }
 .split aside { flex-grow: 1; min-width: 0; }
+/* The height is also in chat-page.js: the sign-in page begins below it. */
+#sign-in { height: 60px; padding: 0 14px 0 20px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); background: var(--pale); }
+#sign-in svg { flex-shrink: 0; color: var(--accent); }
+#sign-in p { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+#sign-in button { flex-shrink: 0; height: 36px; padding: 0 16px; }
 .centered { height: 100%; display: grid; place-items: center; background: var(--pale); overflow: auto; }
 
 form, .card { display: grid; gap: 20px; }

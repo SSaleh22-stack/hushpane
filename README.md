@@ -1,16 +1,17 @@
 # Hushpane
 
-A lock and a privacy blur for WhatsApp Web, Telegram Web and Gmail, in one Windows app.
+A lock and a privacy blur for WhatsApp Web, Telegram Web, Gmail and Outlook, in one Windows app.
 
-Hushpane is independent. WhatsApp, Meta, Telegram and Google did not make it and do not support it.
+Hushpane is independent. WhatsApp, Meta, Telegram, Google and Microsoft did not make it and do not support it.
 
 ## What it does
 
 - **Lock.** Asks for your password when it opens, when Windows locks or sleeps, with Ctrl + Alt + L, and after a time without mouse and keyboard if you want that. Windows Hello can be used too.
 - **Offline when minimized.** The chat pages are told that nobody is looking, so you do not appear online. Notifications keep arriving.
 - **Blur.** Names, messages and pictures are blurred while a second screen is connected. In Settings you can also keep it always off or always on, and a button turns it on or off at any time. Point at a chat or message to read only that one.
-- **Home.** A column for each chat account with its newest messages, and one for Mail with the unread emails. Up to five accounts in each app.
+- **Home.** A column for each chat account with its newest messages, one for Mail with the unread emails, and one for each Outlook account with its number. Up to five accounts in each app.
 - **Gmail in one inbox.** The emails of all your Gmail accounts in one list, newest first, or only those of one account, in the same tabs as in Gmail: Primary, Promotions, Social, Updates and Forums. One more tab, All mails, has everything in the inbox. Read them, answer them, write new ones with files, open or save the files you got, and mark emails as read or unread. The blur and the lock cover them too.
+- **Outlook.** For work and school accounts: Outlook on the web as a page of its own, behind the lock and the blur. Home shows the number of unread emails.
 - **Send to several chats.** Up to 20 chats, one after the other, with a pause of 5 to 60 seconds.
 - **Mark as read.** Marks the unread chats of all accounts, or of only one, as read in WhatsApp and Telegram themselves, and the unread emails in Primary in Gmail. The other tabs have a button of their own. Muted chats too, archived chats not. It asks first and can be stopped.
 - **Files from a folder.** Right-click up to 30 files, choose "Send to" and then Hushpane, and pick a chat. In Windows 11, "Send to" is behind "Show more options". The files wait in the chat until you press send yourself. Settings can take Hushpane out of that menu.
@@ -30,10 +31,10 @@ New versions are found inside the app. Each one is signed, and the app refuses f
 - WhatsApp does not allow automatic messages. It can restrict or ban a number for them. Only send to people who expect to hear from you.
 - "Mark as read" uses the command of the page itself, one chat after the other. People see that you read their messages, and that cannot be taken back. In WhatsApp you may appear online for about a minute.
 - The password keeps other people out of the app on your PC. It does not encrypt the sign-ins on the disk, so also use a Windows password.
-- "Offline" and "blur" depend on the web pages of WhatsApp and Telegram. If those pages change, an update of Hushpane may be needed.
-- Every WhatsApp and Telegram account is a page that stays open, so many accounts need more memory.
-- "Do not disturb" in Windows hides notifications, but not the sounds of WhatsApp and Telegram or a sound that you chose in Hushpane. Use the bell for that.
-- There are no servers, accounts, ads or statistics. The app opens the two official web pages, asks Google for your emails if you add a Gmail account, and asks GitHub for new versions, which you can turn off.
+- "Offline" and "blur" depend on the web pages of WhatsApp, Telegram and Outlook. If those pages change, an update of Hushpane may be needed.
+- Every WhatsApp, Telegram and Outlook account is a page that stays open, so many accounts need more memory.
+- "Do not disturb" in Windows hides notifications, but not the sounds of WhatsApp, Telegram and Outlook or a sound that you chose in Hushpane. Use the bell for that.
+- There are no servers, accounts, ads or statistics. The app opens the official web pages of WhatsApp and Telegram, and of Outlook if you add it, asks Google for your emails if you add a Gmail account, and asks GitHub for new versions, which you can turn off.
 - To remove it: first choose "Reset the app" in Settings, About. That signs out and removes your password. Then uninstall Hushpane in Windows Settings.
 
 ## Gmail
@@ -47,6 +48,15 @@ New versions are found inside the app. Each one is signed, and the app refuses f
 - Files that could run something, such as programs and web pages, can be saved but not opened from an email.
 - You can write one email at a time, with up to 25 MB of files. An answer goes out from the account that got the email. What you sent is in Sent in Gmail. Your signature from Gmail is not added.
 - To forward an email, open it in Gmail.
+
+## Outlook
+
+- Hushpane opens the official page, outlook.office.com. You sign in there, on Microsoft's page or on the one of your organization. Hushpane never reads or saves that password.
+- While you sign in, a line at the top shows the address of the page. Type your password only if you know that address. After the sign-in, only Outlook opens inside the app, and links open in your normal browser.
+- Your organization decides where its accounts may be used. If it allows only its own devices or certain browsers, Outlook does not open in Hushpane, and there is no way around that.
+- A notification says "New email", not who wrote, because Outlook does not tell Hushpane more. Only for emails with a notification rule in Outlook does it show the sender.
+- The number of unread emails is the one next to the Inbox in Outlook. It shows while the list of folders is open there.
+- "Mark all as read", "Send to several chats" and files from a folder are not for Outlook. Use Outlook's own page for that.
 
 ## In the Windows "Share" window
 

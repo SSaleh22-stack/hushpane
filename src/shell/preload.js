@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('lockApp', {
   show: (id) => ipcRenderer.invoke('shell:show', id),
   addAccount: (app, name) => ipcRenderer.invoke('shell:add-account', app, name),
   renameAccount: (id, name) => ipcRenderer.invoke('shell:rename-account', id, name),
+  cancelSignIn: () => ipcRenderer.invoke('shell:cancel-sign-in'),
   removeAccount: (id) => ipcRenderer.invoke('shell:remove-account', id),
   quietAccount: (id, quiet) => ipcRenderer.invoke('shell:quiet-account', id, quiet),
   showEmail: (account, id) => ipcRenderer.invoke('shell:show-email', account, id),

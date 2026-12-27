@@ -20,21 +20,21 @@ function showPage(id) {
 }
 
 const MOST_ACCOUNTS = 5; // in each app; also in accounts.js
-const isFull = (kind) => (kind === 'gmail' && !canMail) || [...accounts, ...gmails].filter((account) => account.app === kind).length >= MOST_ACCOUNTS;
+const isFull = (kind) => (kind === 'gmail' && !canMail) || [...accounts, ...gmails, ...outlooks].filter((account) => account.app === kind).length >= MOST_ACCOUNTS;
 
 function renderAccounts() {
-  const all = [...accounts, ...gmails];
+  const all = [...accounts, ...gmails, ...outlooks];
   fill($('names'), 'account', all, (row, account) => {
     const name = row.querySelector('input');
     setLogo(row.querySelector('img'), account.app);
     name.setAttribute('aria-label', `Name of this ${account.appName} account`);
     name.title = account.email ?? '';
     if (document.activeElement !== name) name.value = account.name;
-    row.querySelector('button').hidden = !isMail(account) && accounts.length < 2; // one chat account stays
+    row.querySelector('button').hidden = accounts.includes(account) && accounts.length < 2; // one chat account stays
     row.querySelector('button').setAttribute('aria-label', `Remove ${account.full}`);
   });
-  $('open-add').hidden = ['whatsapp', 'telegram', 'gmail'].every(isFull);
-  put($('accounts-note'), 'Up to five accounts in each app. The names are only for you. Every WhatsApp and Telegram account stays open, so many of them can make a PC slow.');
+  $('open-add').hidden = ['whatsapp', 'telegram', 'gmail', 'outlook'].every(isFull);
+  put($('accounts-note'), 'Up to five accounts in each app. The names are only for you. Every WhatsApp, Telegram and Outlook account stays open, so many of them can make a PC slow.');
   fill($('loud'), 'loud-account', all, (row, account) => {
     setLogo(row.querySelector('img'), account.app);
     put(row.querySelector('b'), account.name);
@@ -82,8 +82,8 @@ const BLUR_NOTES = {
 };
 
 const SOUND_NOTES = {
-  own: 'WhatsApp and Telegram play their own sounds, and emails the one of Windows. Click another one to hear it.',
-  other: 'The same sound for WhatsApp, Telegram and emails. Click it to hear it again.',
+  own: 'WhatsApp, Telegram and Outlook play their own sounds, and Gmail the one of Windows. Click another one to hear it.',
+  other: 'The same sound for all messages and emails. Click it to hear it again.',
 };
 
 function renderSettings({ phase, settings, helloAvailable, quickLockTaken, update, downloads }) {
@@ -149,7 +149,7 @@ for (const option of options) {
 $('sounds').addEventListener('click', ({ target }) => { if (target.matches('input')) playSound(target.value); });
 app.onSound(playSound);
 
-const accountOf = (element) => [...accounts, ...gmails].find(({ id }) => id === element.closest('[data-item]')?.dataset.item);
+const accountOf = (element) => [...accounts, ...gmails, ...outlooks].find(({ id }) => id === element.closest('[data-item]')?.dataset.item);
 $('loud').addEventListener('change', (event) => {
   const account = accountOf(event.target);
   if (account) app.quietAccount(account.id, !event.target.checked);
@@ -167,8 +167,9 @@ $('names').addEventListener('click', (event) => {
   put($('remove-name'), leaving.full);
   put($('remove-app'), leaving.appName);
   put($('remove-text'), isMail(leaving) ? 'This signs out only this account and ends Hushpane’s access to it at Google. Your emails stay in Gmail.'
+    : isOutlook(leaving) ? 'This signs out only this account, and only on this PC. Your emails stay in Outlook.'
     : 'This signs out only this account. Its chats stay on your phone, and your other accounts stay signed in.');
-  $('remove-phone').hidden = isMail(leaving);
+  $('remove-phone').hidden = isMail(leaving) || isOutlook(leaving);
   $('remove').querySelector('.error').textContent = '';
   $('remove').showModal();
 });
@@ -188,11 +189,14 @@ $('remove-confirm').addEventListener('click', async () => {
 });
 
 const addForm = $('add').querySelector('form');
+const NEXT = {
+  gmail: 'Next, your browser opens Google’s sign-in page. All your Gmail accounts share the Mail button at the top.',
+  outlook: 'For a work or school account. Next, Microsoft’s sign-in page opens inside Hushpane. Outlook gets its own button at the top.',
+};
 function drawAdd() {
-  const mail = addForm.elements.app.value === 'gmail';
-  put($('add-next'), mail ? 'Next, your browser opens Google’s sign-in page. All your Gmail accounts share the Mail button at the top.'
-    : 'Next, scan the code with the phone that has this account. Your other accounts stay signed in.');
-  put(addForm.querySelector('[type="submit"]'), mail ? 'Open Google in browser' : 'Add and sign in');
+  const kind = addForm.elements.app.value;
+  put($('add-next'), NEXT[kind] ?? 'Next, scan the code with the phone that has this account. Your other accounts stay signed in.');
+  put(addForm.querySelector('[type="submit"]'), kind === 'gmail' ? 'Open Google in browser' : 'Add and sign in');
 }
 $('open-add').addEventListener('click', () => {
   addForm.reset();

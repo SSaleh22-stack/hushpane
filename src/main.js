@@ -14,7 +14,7 @@ const helloHash = require('./hello-hash');
 const { ChatPage, clearSignIn, openOutside } = require('./chat-page');
 const { PARTS } = require('./chat-actions');
 const {
-  ALL_IDS, APPS, addAccount, appOf, changeAccount, cleanName, fullName, hasTwin, isChat,
+  ALL_IDS, APPS, addAccount, appOf, changeAccount, cleanName, fullName, hasPage, hasTwin, isChat,
 } = require('./accounts');
 const { Files, pathsIn } = require('./files');
 const { ADDRESSES, readClient } = require('./google');
@@ -41,7 +41,7 @@ const IN_WINDOWS = {
   name: DISPLAY_NAME,
   oldNames: ['WhatsLock', 'WhatsApp'], // before version 1.2 and 1.6
   appId: APP_ID,
-  description: 'WhatsApp Web, Telegram Web and Gmail with a lock and a blur',
+  description: 'WhatsApp Web, Telegram Web, Gmail and Outlook with a lock and a blur',
 };
 const BAR_HEIGHT = 64; // also in shell.css
 const QUICK_LOCK_KEYS = (!app.isPackaged && process.env.WHATSLOCK_TEST_KEYS) || 'Control+Alt+L';
@@ -67,6 +67,20 @@ const PAGES = {
     css: require('./blur-telegram'),
     parts: PARTS.telegram,
     signs: { ready: 'body:not(.has-auth-pages) #page-chats', signIn: '#auth-pages', tone: { file: '/assets/audio/notification\\.mp3$', sure: true } },
+  },
+  // For work and school accounts. The page moves between these three addresses by itself.
+  // Microsoft asks for the password on a page of its own, and may pass it on to the page of
+  // the organization. news: this page only says that there is a new email, not from whom.
+  outlook: {
+    startUrl: 'https://outlook.office.com/mail/',
+    origins: ['https://outlook.office.com', 'https://outlook.cloud.microsoft', 'https://outlook.office365.com'],
+    signIn: 'https://login.microsoftonline.com',
+    icon: forTests('WHATSLOCK_TEST_ICONS') || 'https://outlook.office.com/mail/favicon.ico',
+    css: require('./blur-outlook'),
+    signs: {
+      ready: '#LeftRail, #MainModule, [data-app-section="NavigationPane"]', countInFolders: true, news: true,
+      tone: { file: '/sounds/notifications/[^?#]+\\.mp3', sure: true, mixed: true },
+    },
   },
 };
 const HOME = 'home';
@@ -103,6 +117,7 @@ let mail = null;
 let choosing = false; // a window of Windows to choose a folder or files is open
 let mailPlace = null; // where the window has room for the open email
 let clickedEmail = null; // from a notification, while the app is locked
+let added = null; // an account that was just added and is not signed in yet
 let wasPrivate = true;
 let rangAt = 0;
 const blurSwitch = new BlurSwitch();
@@ -142,7 +157,8 @@ const mailView = new MailView({ window: () => win, openOutside });
 
 // Names and texts must not show in a notification.
 const isPrivate = () => phase !== 'open' || store.settings.hideNames || blurSwitch.apply(screenStatus()).blur;
-const mailIds = () => store.accounts.map(({ id }) => id).filter((id) => !isChat(id));
+const mailIds = () => store.accounts.map(({ id }) => id).filter((id) => !hasPage(id));
+const isOutlook = (id) => hasPage(id) && !isChat(id);
 
 // What is heard with a notification. own: the sound of the page or of Windows. app: the one that
 // the user chose, which the app's own window plays.
@@ -169,7 +185,7 @@ function privacyState(chat) {
   const seen = chat.inFront() && win && !win.isDestroyed() && !win.isMinimized() && win.isVisible();
   const { accounts, settings } = store;
   const own = accounts.find((item) => item.id === id);
-  const working = !locked && reader.account === id && Boolean(chat.parts.wantsFocus);
+  const working = !locked && reader.account === id && Boolean(chat.parts?.wantsFocus);
   return {
     blur, strength: settings.strength, away: !seen && !working && ![sender.account, files.account].includes(id), working,
     private: blur || locked || settings.hideNames, quiet: own?.quiet === true, sound: soundFor(own),
@@ -178,9 +194,9 @@ function privacyState(chat) {
 }
 
 // Names and messages only leave this process while the app is unlocked and needs them.
-function accountList() {
+function accountList(wanted = isChat) {
   if (phase !== 'open' && phase !== 'settings') return [];
-  return store.accounts.filter(({ id }) => isChat(id)).map(({ id, name, quiet = false }) => ({
+  return store.accounts.filter(({ id }) => wanted(id)).map(({ id, name, quiet = false }) => ({
     id, name, quiet, app: appOf(id), appName: APPS[appOf(id)], full: fullName({ id, name }),
     ...chats[id].summary(inbox.lastAt(id)),
   }));
@@ -189,7 +205,7 @@ function accountList() {
 // Mail is one place for all Gmail accounts, with a button in the bar and a column on Home.
 function mailState() {
   if ((phase !== 'open' && phase !== 'settings') || !mailIds().length) return null;
-  const list = store.accounts.filter(({ id }) => !isChat(id)).map(({ id, name, quiet = false }) => ({
+  const list = store.accounts.filter(({ id }) => !hasPage(id)).map(({ id, name, quiet = false }) => ({
     id, name, quiet, app: appOf(id), appName: APPS[appOf(id)], full: fullName({ id, name }), ...mail.stateOf(id),
   }));
   const state = ['ready', 'loading', 'failed'].find((one) => list.some((account) => account.state === one)) ?? 'signin';
@@ -208,6 +224,7 @@ function shellState() {
   return {
     phase, blur, reason, helloAvailable, quickLockTaken, current,
     accounts: accountList(),
+    outlooks: accountList(isOutlook),
     mail: mailState(),
     mailbox: phase === 'open' && current === MAIL ? mail.view : null,
     canMail: mail.possible,
@@ -219,6 +236,7 @@ function shellState() {
     fileWaiting: files.waiting, // no names: this is also for the lock screen
     sharing: phase === 'open' && (current === SHARE || files.busy) ? files.state : null,
     loadFailed: chats[current]?.loadFailed ?? false,
+    address: phase === 'open' ? chats[current]?.address ?? '' : '', // of a sign-in page
     settings: { ...store.settings, startWithWindows: phase === 'settings' && windows.startsWithWindows() },
     update: unlocked ? updater.state : null,
     waitSeconds: Math.ceil(store.waitMs / 1000),
@@ -428,7 +446,7 @@ function layout() {
 
 // Makes the pages match the list of accounts.
 function matchAccounts() {
-  const accounts = store.accounts.filter(({ id }) => isChat(id));
+  const accounts = store.accounts.filter(({ id }) => hasPage(id));
   for (const { id } of accounts) {
     const kind = appOf(id);
     if (chats[id]) continue;
@@ -474,7 +492,7 @@ async function signOutEverywhere() {
   for (const chat of everyChat()) chat.close();
   notices.forget();
   await mail.clear();
-  await Promise.all(ALL_IDS.filter(isChat).map((id) => clearSignIn(partitionOf(id))));
+  await Promise.all(ALL_IDS.filter(hasPage).map((id) => clearSignIn(partitionOf(id))));
 }
 
 // --- Messages from the app's own window ------------------------------------------
@@ -648,7 +666,7 @@ function registerIpc() {
     const screen = current;
     const turn = listing += 1;
     const isRight = () => turn === listing && phase === 'open' && current === screen && (screen === SEND ? !sender.hasJob : screen === SHARE && files.waiting);
-    if (!isRight() || !Object.hasOwn(chats, id)) return { error: 'Open the send screen first.' };
+    if (!isRight() || !Object.hasOwn(chats, id) || !isChat(id)) return { error: 'Open the send screen first.' };
     const found = await chats[id].listChats().catch(() => null);
     if (!isRight()) return {}; // locked, left or another account in the meantime
     const back = screen === SEND ? 'then come back' : 'then send the file to Hushpane again';
@@ -688,7 +706,9 @@ function registerIpc() {
     const unread = [...accountList(), mailState()].filter((account) => account?.state === 'ready' && account.unread !== 0);
     const chosen = unread.filter(({ id }) => ids.includes(id));
     if (chosen.length < new Set(ids).size) return { error: 'One of these accounts has no unread chats any more.' };
-    const error = reader.start({ accounts: chosen.map(({ id }) => ({ id, page: id === MAIL ? mail.place : chats[id] })), everything: chosen.length === unread.length });
+    // Outlook is not one of them.
+    const everything = chosen.length === unread.length && accountList(isOutlook).every(({ state, unread: count, uncounted }) => state !== 'ready' || (count === 0 && !uncounted));
+    const error = reader.start({ accounts: chosen.map(({ id }) => ({ id, page: id === MAIL ? mail.place : chats[id] })), everything });
     sync();
     return error ? { error } : {};
   });
@@ -713,16 +733,17 @@ function registerIpc() {
 
   handle('shell:add-account', (kind, name) => exclusive(async () => {
     if (phase !== 'settings') return { error: 'Unlock the app first.' };
-    if (!isChat(String(kind))) return { error: 'Unknown app.' };
-    const added = addAccount(store.accounts, kind, name);
-    if (!added) return { error: 'This app already has five accounts.' };
+    if (!hasPage(String(kind))) return { error: 'Unknown app.' };
+    const next = addAccount(store.accounts, kind, name);
+    if (!next) return { error: 'This app already has five accounts.' };
     // Never show an older sign-in that was left behind in this place.
-    await clearSignIn(partitionOf(added.id));
-    store.saveAccounts(added.accounts);
+    await clearSignIn(partitionOf(next.id));
+    store.saveAccounts(next.accounts);
     matchAccounts();
     if (phase !== 'settings') return {}; // locked in the meantime
     openChats();
-    current = added.id;
+    added = next.id;
+    current = next.id;
     setPhase('open');
     return {};
   }));
@@ -751,9 +772,7 @@ function registerIpc() {
     sync();
     return (await told) ? {} : { note: 'The account is gone from this PC, but Google could not be told. You can also end the access of Hushpane in your Google Account, under Security.' };
   }
-  handle('shell:remove-account', (id) => (phase === 'settings' && mailIds().includes(id) ? removeMail(id) : exclusive(async () => {
-    if (phase !== 'settings' || !Object.hasOwn(chats, id)) return { error: 'Unlock the app first.' };
-    if (everyChat().length < 2) return { error: 'The last chat account cannot be removed.' };
+  async function removePage(id) {
     // Sign out first: if this stops halfway, the account is still on the list.
     await chats[id].signOut();
     inbox.forget(id);
@@ -761,7 +780,21 @@ function registerIpc() {
     matchAccounts();
     sync();
     return {};
+  }
+  handle('shell:remove-account', (id) => (phase === 'settings' && mailIds().includes(id) ? removeMail(id) : exclusive(async () => {
+    if (phase !== 'settings' || !Object.hasOwn(chats, id)) return { error: 'Unlock the app first.' };
+    if (isChat(id) && Object.keys(chats).filter(isChat).length < 2) return { error: 'The last chat account cannot be removed.' };
+    return removePage(id);
   })));
+  // The button above a sign-in page. An account that was only just added goes away again.
+  handle('shell:cancel-sign-in', () => exclusive(async () => {
+    const id = current;
+    if (phase !== 'open' || !chats[id]?.address) return {};
+    bringForward(HOME);
+    if (id === added) return removePage(id);
+    chats[id].load(); // so nothing that was typed stays there
+    return {};
+  }));
 
   // --- Mail
   // again: an account whose sign-in has ended, or nothing for a new one.
@@ -850,9 +883,11 @@ function registerIpc() {
     return {};
   }));
 
-  ipcMain.on('chat:start', (event) => {
+  // A sign-in page of another site gets nothing: the app changes nothing on it.
+  ipcMain.on('chat:start', (event, address) => {
     const chat = chats[idOf(event.sender)];
-    event.returnValue = chat
+    if (chat?.signIn && !chat.isOwn(address)) event.returnValue = null;
+    else event.returnValue = chat
       ? { name: chat.name, css: chat.css, signs: chat.signs, privacy: privacyState(chat) }
       : { name: '', css: '', signs: null, privacy: { blur: true, strength: 'normal', away: true, private: true, quiet: false, sound: 'own', account: '' } };
   });
@@ -875,6 +910,7 @@ function registerIpc() {
     const id = idOf(event.sender);
     if (!id) return;
     chats[id].report(report ?? undefined);
+    if (id === added && report?.state === 'ready') added = null;
     sync();
   });
 }

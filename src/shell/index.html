@@ -278,7 +278,7 @@
 
         <section id="about" hidden>
           <div class="brand"><svg class="mark" width="64" height="64" viewBox="2.5 4.5 56 56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-dasharray="0 11" aria-hidden="true"><path d="M28 6H18A12 12 0 0 0 6 18v18a12 12 0 0 0 11 12v11l11-9.3z" fill="currentColor" stroke="none"/><path d="M34.5 10.5v33.1" stroke-width="8.4"/><path d="M44.5 10.5v33.1" stroke-width="6.4"/><path d="M53 10.5v33.1" stroke-width="4.2"/></svg><div><h2>Hushpane</h2><p id="version"></p></div></div>
-          <p class="plain">A lock and a blur for WhatsApp Web, Telegram Web and Gmail. Hushpane is independent. WhatsApp, Meta, Telegram and Google did not make it and do not support it.</p>
+          <p class="plain">A lock and a blur for WhatsApp Web, Telegram Web, Gmail and Outlook. Hushpane is independent. WhatsApp, Meta, Telegram, Google and Microsoft did not make it and do not support it.</p>
           <div class="option" id="project-row">
             <span><b>Project page</b><small>All versions and the full code are on GitHub.</small></span>
             <button type="button" class="outline" id="open-project">Open in browser</button>
@@ -373,6 +373,13 @@
       </form>
     </div>
 
+    <!-- Above a sign-in page of another site, which covers the rest. -->
+    <div id="sign-in" role="status" hidden>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5l6 2.3v4.7c0 3.7-2.5 6.6-6 8-3.5-1.4-6-4.3-6-8V4.8zM7.3 10l2 2 3.5-4"/></svg>
+      <p>You are on <b id="address"></b>. Type your password only if you know this address.</p>
+      <button type="button" class="outline" id="sign-in-cancel">Cancel</button>
+    </div>
+
     <div class="centered" id="failed" hidden>
       <div class="card">
         <h1><span id="failed-name"></span> did not load</h1>
@@ -384,7 +391,7 @@
 
   <dialog id="reset" aria-labelledby="reset-title">
     <h2 id="reset-title">Reset the app and sign out of every account on this PC?</h2>
-    <p>Your chats stay on your phone, and your emails stay in Gmail. You will choose a new password and sign in again.</p>
+    <p>Your chats stay on your phone, and your emails stay in Gmail and Outlook. You will choose a new password and sign in again.</p>
     <p>Also remove this PC on your phone, in the settings of WhatsApp and Telegram.</p>
     <div class="row end">
       <button type="button" class="outline" id="reset-cancel" autofocus>Cancel</button>
@@ -427,6 +434,7 @@
         <label class="choice"><input type="radio" name="app" value="whatsapp" required><img data-app="whatsapp" src="mark-whatsapp.svg" width="22" height="22" alt=""><b>WhatsApp</b><small hidden>Five accounts already</small></label>
         <label class="choice"><input type="radio" name="app" value="telegram"><img data-app="telegram" src="mark-telegram.svg" width="22" height="22" alt=""><b>Telegram</b><small hidden>Five accounts already</small></label>
         <label class="choice"><input type="radio" name="app" value="gmail"><img data-app="gmail" src="mark-gmail.svg" width="22" height="22" alt=""><b>Gmail</b><small hidden>Five accounts already</small></label>
+        <label class="choice"><input type="radio" name="app" value="outlook"><img data-app="outlook" src="mark-outlook.svg" width="22" height="22" alt=""><b>Outlook</b><small hidden>Five accounts already</small></label>
       </div>
       <label>Name for this account <input type="text" name="title" maxlength="20" autocomplete="off" placeholder="For example, Work"></label>
       <p id="add-next"></p>

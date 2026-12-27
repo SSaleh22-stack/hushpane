@@ -22,7 +22,7 @@ function drawReads(list, draw) {
 
 function askRead(ids) {
   ticked.clear();
-  for (const { id } of places.filter(hasUnread)) ticked.set(id, ids.includes(id));
+  for (const { id } of places.filter(canMark)) ticked.set(id, ids.includes(id));
   if (!ticked.size) return;
   $('read').querySelector('.error').textContent = '';
   drawQuestion();
@@ -30,7 +30,8 @@ function askRead(ids) {
 }
 
 function drawQuestion() {
-  const list = places.filter(hasUnread);
+  const list = places.filter(canMark);
+  const outlook = places.some((place) => isOutlook(place) && hasUnread(place));
   // An account that got something unread while this is open is not chosen by itself.
   const chosen = list.filter(({ id }) => ticked.get(id));
   const apps = [...new Set(list.map((place) => (isMail(place) ? 'Gmail' : place.appName)))];
@@ -39,8 +40,8 @@ function drawQuestion() {
   // Nobody sees that an email was read.
   showOnly('read-about', ...(chats ? ['read-warning'] : []), 'read-cancel', 'read-start');
   $('read-note').hidden = false;
-  put($('read-title'), list.length > 0 && chosen.length === list.length ? 'Mark everything as read?' : 'Mark as read?');
-  put($('read-about'), list.length ? `This marks the real ${what} as read in ${new Intl.ListFormat('en-GB').format(apps)}, also on your phone.` : 'There is nothing unread any more.');
+  put($('read-title'), list.length > 0 && chosen.length === list.length && !outlook ? 'Mark everything as read?' : 'Mark as read?');
+  put($('read-about'), list.length ? `This marks the real ${what} as read in ${new Intl.ListFormat('en-GB').format(apps)}, also on your phone.${outlook ? ' Outlook is not part of this.' : ''}` : 'There is nothing unread any more.');
   put($('read-note'), chats ? 'You may appear online for a moment. Archived chats are left alone.' : 'Nobody else sees this. It marks every unread email in Primary, also older ones. Promotions and the other tabs stay as they are.');
   drawReads(list, (row, account) => {
     delete row.dataset.state;
@@ -143,7 +144,7 @@ $('read-start').addEventListener('click', async () => {
   $('read-start').disabled = true;
   error.textContent = '';
   try {
-    const result = await app.markRead(places.filter((account) => hasUnread(account) && ticked.get(account.id)).map(({ id }) => id));
+    const result = await app.markRead(places.filter((account) => canMark(account) && ticked.get(account.id)).map(({ id }) => id));
     error.textContent = result.error ?? '';
   } catch {
     error.textContent = 'Something went wrong. Please try again.';

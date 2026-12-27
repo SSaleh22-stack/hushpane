@@ -5,14 +5,15 @@
 
 const app = window.lockApp;
 const $ = (id) => document.getElementById(id);
-const PANELS = ['setup', 'locked', 'home', 'mail', 'send', 'share', 'settings', 'changing', 'failed'];
+const PANELS = ['setup', 'locked', 'home', 'mail', 'send', 'share', 'settings', 'changing', 'failed', 'sign-in'];
 const DIALOGS = ['reset', 'add', 'remove', 'confirm', 'read', 'mark-mail', 'drop-letter'];
 const lockedForm = $('locked').querySelector('form');
 let shown = null;
 let waiting = false;
 let accounts = []; // in the chat apps
 let gmails = []; // the Gmail accounts
-let places = []; // what has a button in the bar and a column on Home: the chat accounts, and Mail
+let outlooks = []; // the Outlook accounts
+let places = []; // what has a button in the bar and a column on Home: the chat accounts, Mail, and the Outlook accounts
 let canMail = false; // this copy of the app can connect to Gmail
 let icons = {}; // of the sites themselves; until they are there, a simple mark
 
@@ -64,10 +65,13 @@ function useIcons(next) {
 // null: there are new messages, but the page does not count them.
 const hasUnread = (account) => account.state === 'ready' && account.unread !== 0;
 const isMail = ({ app: kind }) => kind === 'gmail';
+const isOutlook = ({ app: kind }) => kind === 'outlook';
+// For "Mark as read". Outlook has that on its own page.
+const canMark = (place) => hasUnread(place) && !isOutlook(place);
 const chatsText = (count) => `${count} unread chat${count === 1 ? '' : 's'}`;
 // many: there are more than were counted.
 const emailsText = ({ unread, many }) => `${unread}${many ? '+' : ''} unread email${unread === 1 && !many ? '' : 's'}`;
-const unreadText = (place) => (isMail(place) ? emailsText(place) : chatsText(place.unread));
+const unreadText = (place) => (isMail(place) || isOutlook(place) ? emailsText(place) : chatsText(place.unread));
 
 function timeText(at) {
   const date = new Date(at);
@@ -81,6 +85,7 @@ const SIGNS = {
   whatsapp: 'M3.2 16.8l1-3.4a7 7 0 1 1 2.6 2.5zM7.4 8.6h5.2M7.4 11.2h3.4',
   telegram: 'M17 3.6L2.8 9.2l4.6 1.8L15 5.4l-6 6.8 5 4zM7.4 11v5l2.3-2.8',
   gmail: 'M2.8 4.8h14.4v10.4H2.8zM3.2 5.4l6.8 5.2 6.8-5.2',
+  outlook: 'M3 8l7-4.8L17 8v8.2H3zM3.3 8.3l6.7 4.3 6.7-4.3',
 };
 function setSign(element, name) {
   const line = element.querySelector('.sign path');
@@ -92,7 +97,7 @@ const shortName = (name) => {
   const [first, second = ''] = name;
   return first + (/ (\d+)$/.exec(name)?.[1] ?? second);
 };
-const twinOf = (account) => accounts.find((other) => other !== account && other.app === account.app);
+const twinOf = (account) => places.find((other) => other !== account && other.app === account.app);
 
 function renderTabs(current) {
   fill($('tabs'), 'tab', places, (tab, account) => {
@@ -110,12 +115,21 @@ function renderTabs(current) {
 }
 
 const numberText = ({ unread, many }) => (unread ? `${unread}${many ? '+' : ''} unread` : 'Nothing unread');
+// In the head of a column. uncounted: Outlook does not show its number now.
+function headText(place) {
+  if (STATES[place.state]) return STATES[place.state][0];
+  if (place.unread === null) return isOutlook(place) ? 'New emails' : 'New messages';
+  return place.uncounted ? 'Signed in' : numberText(place);
+}
 
 function summaryText() {
   const ready = places.filter(({ state }) => state === 'ready');
   if (!ready.length) return 'Your accounts';
-  if (ready.some(({ unread }) => unread === null)) return 'New messages';
-  return numberText({ unread: ready.reduce((sum, { unread }) => sum + unread, 0), many: ready.some(({ many }) => many) });
+  if (ready.some((place) => place.unread === null && !isOutlook(place))) return 'New messages';
+  if (ready.some(({ unread }) => unread === null)) return 'New emails';
+  const unread = ready.reduce((sum, place) => sum + place.unread, 0);
+  if (!unread && ready.some(({ uncounted }) => uncounted)) return 'Your accounts';
+  return numberText({ unread, many: ready.some(({ many }) => many) });
 }
 
 // An account without numbers: what the head of its column says, the text below it, and the
@@ -129,7 +143,14 @@ const STATES = {
 
 // The text and the button in a column that needs the user, or that has nothing in its list.
 function tipOf(place, listed) {
+  if (place.state === 'signin' && isOutlook(place)) return ['Sign in to see the number of unread emails here.', 'Sign in'];
   if (STATES[place.state]) return STATES[place.state].slice(1);
+  if (isOutlook(place)) {
+    // It does give a sender for an email with a rule in Outlook.
+    if (listed) return ['', ''];
+    return [place.uncounted ? 'The number of unread emails shows here while the list of folders is open in Outlook.'
+      : 'Hushpane sees only the number here, not who wrote.', 'Open Outlook'];
+  }
   const out = isMail(place) ? gmails.filter(({ state }) => state === 'signin').map(({ name }) => name) : [];
   if (out.length) return [`Sign in again: ${out.join(', ')}`, 'Sign in'];
   if (listed) return ['', ''];
@@ -137,10 +158,10 @@ function tipOf(place, listed) {
   return place.unread === 0 ? [`New ${what} show here.`, ''] : [`Open it to see what is unread. New ${what} show here.`, 'Open'];
 }
 
-// A column for each account in the chat apps, and one for all Gmail accounts together.
+// A column for each account in the chat apps and in Outlook, and one for all Gmail accounts together.
 function renderHome({ messages }) {
   put($('summary'), summaryText());
-  $('read-all').disabled = !places.some(hasUnread);
+  $('read-all').disabled = !places.some(canMark);
   fill($('columns'), 'column', places, (column, place) => {
     const { id, app: kind, full } = place;
     const open = column.querySelector('.open');
@@ -151,8 +172,8 @@ function renderHome({ messages }) {
     open.title = full;
     setSign(open, kind);
     put(open.querySelector('b'), place.name);
-    put(open.querySelector('small'), STATES[place.state]?.[0] ?? (place.unread === null ? 'New messages' : numberText(place)));
-    read.hidden = !hasUnread(place);
+    put(open.querySelector('small'), headText(place));
+    read.hidden = !canMark(place);
     read.dataset.read = id;
     read.setAttribute('aria-label', `Mark as read, ${full}`);
 
@@ -186,7 +207,7 @@ let seenTab = ''; // the account in front, when the bar was last scrolled to it
 function fitBar() {
   const bar = document.querySelector('.bar');
   const end = () => bar.clientWidth - parseFloat(getComputedStyle(bar).paddingRight) + 0.5;
-  const order = accounts.some(twinOf) ? LEAVE_OUT_TWINS : LEAVE_OUT;
+  const order = places.some(twinOf) ? LEAVE_OUT_TWINS : LEAVE_OUT;
   for (let step = 0; step <= order.length; step += 1) {
     bar.dataset.fit = order.slice(0, step).join(' ');
     if ($('actions').hidden || $('actions').getBoundingClientRect().right <= end()) break;
@@ -199,12 +220,13 @@ function fitBar() {
 $('tabs').addEventListener('wheel', ({ deltaY }) => { $('tabs').scrollLeft += deltaY; }, { passive: true });
 
 function render(state) {
-  const front = ['home', 'mail', 'send', 'share'].includes(state.current) ? state.current : state.loadFailed ? 'failed' : null;
+  const front = ['home', 'mail', 'send', 'share'].includes(state.current) ? state.current : state.loadFailed ? 'failed' : state.address ? 'sign-in' : null;
   const panel = state.phase === 'open' ? front : state.phase;
   canMail = state.canMail;
   accounts = state.accounts;
   gmails = state.mail?.accounts ?? [];
-  places = [...accounts, state.mail].filter(Boolean);
+  outlooks = state.outlooks;
+  places = [...accounts, state.mail, ...outlooks].filter(Boolean);
   for (const id of PANELS) $(id).hidden = id !== panel;
 
   // The bar with the accounts. The two sending screens have one way out: their own buttons.
@@ -214,7 +236,8 @@ function render(state) {
   $('actions').hidden = !open;
   $('tabs').hidden = !open;
   for (const element of document.querySelectorAll('.logo, .name')) element.toggleAttribute('hidden', open); // the logo is a drawing, without .hidden
-  put($('failed-name'), accounts.find(({ id }) => id === state.current)?.full ?? '');
+  put($('address'), state.address);
+  put($('failed-name'), places.find(({ id }) => id === state.current)?.full ?? '');
   $('status').hidden = !(open && state.blur);
   $('reason').textContent = state.reason && `: ${state.reason}`;
   $('blur').title = state.blur ? 'Turn blur off' : 'Turn blur on';
@@ -248,6 +271,7 @@ function render(state) {
     else if (panel === 'settings') $('pages').querySelector('[aria-current="page"]').focus();
     else if (panel === 'send') focusSend();
     else if (panel === 'share') oneChat.search.focus();
+    else if (panel === 'sign-in') document.activeElement?.blur(); // the page below it is in use
     else if (panel) $(panel).querySelector('input:enabled, button').focus();
   }
   renderRead(state);
@@ -319,6 +343,7 @@ $('hello-unlock').addEventListener('click', async () => {
 
 $('cancel').addEventListener('click', () => app.cancelChange());
 $('retry').addEventListener('click', () => app.retry());
+$('sign-in-cancel').addEventListener('click', () => app.cancelSignIn());
 
 $('forgot').addEventListener('click', () => $('reset').showModal());
 $('reset-cancel').addEventListener('click', () => $('reset').close());
