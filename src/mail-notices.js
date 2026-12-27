@@ -7,12 +7,15 @@ const MOST_LIVE = 50;
 class MailNotices {
   #Notification;
   #open;
+  #isSilent;
   #live = new Map(); // each one that Windows may still have: { hidden, id }
 
   // Notification: Electron's own. open: called with the email that was clicked, or without.
-  constructor({ Notification, open }) {
+  // isSilent: whether Windows must not play its own sound now.
+  constructor({ Notification, open, isSilent = () => false }) {
     this.#Notification = Notification;
     this.#open = open;
+    this.#isSilent = isSilent;
   }
 
   // id: the account. hidden: no names and no text. account: its name, when there is more than one.
@@ -27,7 +30,7 @@ class MailNotices {
   tellNotSent(id) { this.#show('Mail', 'An email was not sent. Open Mail to see why.', null, { id, hidden: true }); }
 
   #show(title, body, email, about) {
-    const notice = new this.#Notification({ title, body });
+    const notice = new this.#Notification({ title, body, silent: this.#isSilent() });
     const forget = () => this.#live.delete(notice);
     notice.on('click', () => { forget(); this.#open(email); });
     // After a while Windows takes it off the screen, but keeps it in its list with the names.

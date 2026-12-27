@@ -87,6 +87,13 @@ function setSign(element, name) {
   if (line.getAttribute('d') !== SIGNS[name]) line.setAttribute('d', SIGNS[name]);
 }
 
+// For a full bar: "Wo" for "Work" and "W3" for "WhatsApp 3".
+const shortName = (name) => {
+  const [first, second = ''] = name;
+  return first + (/ (\d+)$/.exec(name)?.[1] ?? second);
+};
+const twinOf = (account) => accounts.find((other) => other !== account && other.app === account.app);
+
 function renderTabs(current) {
   fill($('tabs'), 'tab', places, (tab, account) => {
     const some = account.unread > 0;
@@ -95,6 +102,7 @@ function renderTabs(current) {
     tab.setAttribute('aria-label', account.full + (some ? `, ${unreadText(account)}` : ''));
     setSign(tab, account.app);
     put(tab.querySelector('.label'), account.name);
+    tab.querySelector('.label').dataset.short = twinOf(account) ? shortName(account.name) : '';
     tab.querySelector('.count').hidden = !some;
     put(tab.querySelector('.count'), account.unread > 99 ? '99+' : String(account.unread || ''));
   });
@@ -170,19 +178,25 @@ function renderHome({ messages }) {
 }
 
 // Leaves things out of the top bar, one after the other, until the rest fits.
-// Two accounts in the same app have the same sign. Then the one in front keeps its name.
+// Accounts in the same app have the same sign. Then the one in front keeps its name, and the
+// others keep a part of it as long as possible. If nothing else helps, the accounts can scroll.
 const LEAVE_OUT = ['reason', 'note', 'room', 'names', 'counts', 'update'];
-const LEAVE_OUT_TWINS = ['reason', 'note', 'room', 'home', 'long', 'others', 'counts', 'update'];
+const LEAVE_OUT_TWINS = ['reason', 'note', 'room', 'home', 'long', 'short', 'counts', 'update', 'others', 'scroll'];
+let seenTab = ''; // the account in front, when the bar was last scrolled to it
 function fitBar() {
   const bar = document.querySelector('.bar');
   const end = () => bar.clientWidth - parseFloat(getComputedStyle(bar).paddingRight) + 0.5;
-  const twins = accounts.some((account) => accounts.some((other) => other !== account && other.app === account.app));
-  const order = twins ? LEAVE_OUT_TWINS : LEAVE_OUT;
+  const order = accounts.some(twinOf) ? LEAVE_OUT_TWINS : LEAVE_OUT;
   for (let step = 0; step <= order.length; step += 1) {
     bar.dataset.fit = order.slice(0, step).join(' ');
-    if ($('actions').hidden || $('actions').getBoundingClientRect().right <= end()) return;
+    if ($('actions').hidden || $('actions').getBoundingClientRect().right <= end()) break;
   }
+  const front = $('tabs').querySelector('[aria-pressed="true"]');
+  const seen = `${front?.dataset.id} ${bar.clientWidth}`;
+  if (seen !== seenTab) front?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  seenTab = seen;
 }
+$('tabs').addEventListener('wheel', ({ deltaY }) => { $('tabs').scrollLeft += deltaY; }, { passive: true });
 
 function render(state) {
   const front = ['home', 'mail', 'send', 'share'].includes(state.current) ? state.current : state.loadFailed ? 'failed' : null;
@@ -206,6 +220,9 @@ function render(state) {
   $('blur').title = state.blur ? 'Turn blur off' : 'Turn blur on';
   put($('blur').querySelector('.unseen'), $('blur').title);
   $('blur').dataset.next = state.blur ? 'off' : 'on';
+  $('mute').title = state.settings.mute ? 'Turn notification sounds on' : 'Mute notification sounds';
+  put($('mute').querySelector('.unseen'), $('mute').title);
+  $('mute').dataset.next = state.settings.mute ? 'off' : 'on';
 
   renderTabs(state.current);
   renderHome(state);
@@ -283,6 +300,8 @@ window.addEventListener('resize', fitBar);
 
 $('lock').addEventListener('click', () => app.lock());
 $('blur').addEventListener('click', () => app.setBlur($('blur').dataset.next === 'on'));
+
+$('mute').addEventListener('click', () => app.setMute($('mute').dataset.next === 'on'));
 
 $('hello-unlock').addEventListener('click', async () => {
   const error = lockedForm.querySelector('.error');

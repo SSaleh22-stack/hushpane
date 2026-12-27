@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { FakeGoogle } = require('./fake-google');
-const { dialog, folder, fromPartition, handlers, links, notifications, opened, programs, schemes, views } = require('./fake-electron');
+const { dialog, electron: { ipcMain }, folder, fromPartition, handlers, links, notifications, opened, programs, schemes, views } = require('./fake-electron');
 
 const PASSWORD = 'sample-pass-1';
 const SHELL = pathToFileURL(path.join(__dirname, '..', 'src', 'shell', 'index.html')).href;
@@ -265,6 +265,72 @@ test('a quiet account shows no notification', async () => {
   assert.equal(notifications.length, before);
   await call('quiet-account', 'gmail', false);
   await call('close-settings');
+});
+
+test('sounds: muted with the bell, or one that the user chose, for emails and chats', async () => {
+  const contents = main.win.webContents;
+  const rung = () => contents.sent.filter(([channel]) => channel === 'shell:sound').map(([, [name]]) => name);
+  const chat = main.chats.whatsapp;
+  const wants = () => main.privacyState(chat).sound;
+  const tone = (sender) => ipcMain.emit('chat:tone', { sender });
+  let number = 0;
+  const arrive = async () => {
+    number += 1;
+    const before = notifications.length;
+    google.add('one@example.com', { id: `sound-${number}`, from: 'Lina <lina@example.com>', subject: `Sound ${number}`, at: NOW + 100 + number });
+    main.mail.look(true);
+    await until(() => notifications.length > before, 'the notification');
+    return notifications.at(-1).silent;
+  };
+  assert.deepEqual([(await state()).settings.mute, (await state()).settings.sound, wants()], [false, 'own', 'own']);
+  assert.equal(await arrive(), false, 'the sound of Windows');
+  tone(chat.view.webContents);
+  assert.deepEqual(rung(), []);
+
+  assert.match((await call('set', 'sound', 'harp')).error, /Unlock/, 'only in Settings');
+  await call('open-settings');
+  assert.deepEqual(await call('set', 'sound', 'harp'), {});
+  assert.match((await call('set', 'sound', '../harp')).error, /Unknown/);
+  await call('mute', true);
+  assert.equal(main.store.settings.mute, false, 'the bell is not there in Settings');
+  await call('close-settings');
+  assert.equal(wants(), 'app');
+  assert.equal(await arrive(), true);
+  assert.deepEqual(rung(), ['harp']);
+  tone(chat.view.webContents);
+  assert.deepEqual(rung(), ['harp'], 'one sound for what comes at the same time');
+  await new Promise((resolve) => { setTimeout(resolve, 1_050); });
+  tone({}); // not one of the chat pages
+  tone(contents);
+  assert.deepEqual(rung(), ['harp']);
+  tone(chat.view.webContents);
+  assert.deepEqual(rung(), ['harp', 'harp']);
+
+  await call('mute', true);
+  assert.deepEqual([wants(), (await state()).settings.mute], ['none', true]);
+  await new Promise((resolve) => { setTimeout(resolve, 1_050); });
+  assert.equal(await arrive(), true, 'the notification is still shown');
+  tone(chat.view.webContents);
+  assert.equal(rung().length, 2);
+  await call('mute', false);
+  assert.equal(wants(), 'app');
+
+  // An account without notifications has no sound either, and it still works while locked.
+  await call('open-settings');
+  await call('quiet-account', 'whatsapp', true);
+  assert.deepEqual([wants(), main.privacyState(main.chats.telegram).sound], ['none', 'app']);
+  await call('quiet-account', 'whatsapp', false);
+  await call('close-settings');
+  main.quickLock();
+  tone(chat.view.webContents);
+  assert.equal(rung().length, 3);
+  assert.equal(await call('mute', true), undefined);
+  assert.equal(main.store.settings.mute, false, 'nothing can be changed while locked');
+  await call('unlock', PASSWORD);
+  await call('open-settings');
+  await call('set', 'sound', 'own');
+  await call('close-settings');
+  await call('blur', false);
 });
 
 test('locking hides everything, and new emails are only told without names', async () => {

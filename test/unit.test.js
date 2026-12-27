@@ -167,7 +167,7 @@ test('settings are kept with the password, and nonsense in the file is ignored',
   const file = tempFile();
   const store = new PasswordStore(file);
   const normal = {
-    theme: 'auto', keepRunning: false, sendToMenu: true, blur: 'auto', strength: 'normal', awayMinutes: 0, hide: true, quickLock: true, hello: false, hideNames: false, dailyCheck: true,
+    theme: 'auto', keepRunning: false, sendToMenu: true, blur: 'auto', strength: 'normal', awayMinutes: 0, hide: true, quickLock: true, hello: false, hideNames: false, mute: false, sound: 'own', dailyCheck: true,
   };
   assert.deepEqual(store.settings, normal);
   await store.set('sample-pass-1');
@@ -178,7 +178,7 @@ test('settings are kept with the password, and nonsense in the file is ignored',
   const reopened = new PasswordStore(file);
   assert.deepEqual(reopened.settings, { ...normal, hide: false, hello: true, awayMinutes: 15 });
   assert.equal(await reopened.check('sample-pass-2'), true);
-  reopened.data.settings = { theme: 'auto', hide: 'no', hello: 1, awayMinutes: 7, blur: false, strength: 'none', other: true };
+  reopened.data.settings = { theme: 'auto', hide: 'no', hello: 1, awayMinutes: 7, blur: false, strength: 'none', mute: 'yes', sound: '../x', other: true };
   assert.deepEqual(reopened.settings, normal);
   reopened.clear();
   assert.equal(new PasswordStore(file).settings.hello, false, 'a reset turns Windows Hello off');
@@ -220,14 +220,19 @@ test('accounts: an app from before the update keeps its two sign-ins', () => {
   for (const saved of [undefined, null, 'x', [], [{ id: 'other', name: 'x' }], [null]]) assert.deepEqual(readAccounts(saved), two);
 });
 
-test('accounts: two in each app, with names, and nothing else gets in', () => {
+test('accounts: five in each app, with names, and nothing else gets in', () => {
   let { id, accounts } = addAccount(readAccounts(), 'whatsapp', '  Work \n phone ');
   assert.equal(id, 'whatsapp-2');
   assert.deepEqual(accounts.map((account) => account.name), ['WhatsApp', 'Work phone', 'Telegram']);
-  assert.equal(addAccount(accounts, 'whatsapp', 'Third'), null);
   assert.equal(addAccount(accounts, 'constructor', 'x'), null);
   ({ id, accounts } = addAccount(accounts, 'telegram', ''));
   assert.deepEqual([id, accounts.at(-1).name], ['telegram-2', 'Telegram 2']);
+  let full = accounts;
+  for (const wanted of ['whatsapp-3', 'whatsapp-4', 'whatsapp-5']) ({ id, accounts: full } = addAccount(full, 'whatsapp', ''), assert.equal(id, wanted));
+  assert.deepEqual(full.map((account) => account.name), ['WhatsApp', 'Work phone', 'WhatsApp 2', 'WhatsApp 3', 'WhatsApp 4', 'Telegram', 'Telegram 2'], 'each name only once');
+  assert.equal(addAccount(full, 'whatsapp', 'Sixth'), null);
+  assert.deepEqual(readAccounts([...full, { id: 'whatsapp-6', name: 'x' }]), full);
+  assert.equal(addAccount(full, 'telegram', 'News').id, 'telegram-3');
   // The first place is free again after removing the first account.
   assert.equal(addAccount(accounts.filter((account) => account.id !== 'whatsapp'), 'whatsapp', 'New').id, 'whatsapp');
   const quiet = changeAccount(accounts, 'telegram-2', { quiet: true });

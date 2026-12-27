@@ -1,13 +1,13 @@
 'use strict';
-// The list of accounts: up to two in each chat app, and up to five Gmail accounts. Each has
-// a fixed id, which also names the place on this PC where its sign-in is kept.
+// The list of accounts: up to five in each app. Each has a fixed id, which also names the place
+// on this PC where its sign-in is kept.
 
 const APPS = { whatsapp: 'WhatsApp', telegram: 'Telegram', gmail: 'Gmail' };
 const CHATS = ['whatsapp', 'telegram']; // the others have no web page of their own in the app
-const MOST = { whatsapp: 2, telegram: 2, gmail: 5 };
+const MOST = 5; // in each app; also in shell/settings.js. Every chat account is a page that stays open.
 const MAX_NAME = 20;
 
-const idsOf = (app) => Array.from({ length: MOST[app] }, (_, i) => (i ? `${app}-${i + 1}` : app));
+const idsOf = (app) => Array.from({ length: MOST }, (_, i) => (i ? `${app}-${i + 1}` : app));
 const ALL_IDS = Object.keys(APPS).flatMap(idsOf);
 const appOf = (id) => id.split('-')[0];
 const isChat = (id) => CHATS.includes(appOf(id));
@@ -35,9 +35,10 @@ function addAccount(accounts, app, name) {
   if (!Object.hasOwn(APPS, app)) return null;
   const id = idsOf(app).find((free) => !accounts.some((account) => account.id === free));
   if (!id) return null;
-  const others = accounts.some((account) => appOf(account.id) === app);
-  const wanted = cleanName(name) || (others ? `${APPS[app]} 2` : APPS[app]);
-  return { id, accounts: readAccounts([...accounts, { id, name: wanted }]) };
+  const names = accounts.filter((account) => appOf(account.id) === app).map((account) => account.name);
+  let own = APPS[app]; // without a name: "Telegram", then "Telegram 2" and so on
+  for (let i = 2; names.length && (i === 2 || names.includes(own)); i += 1) own = `${APPS[app]} ${i}`;
+  return { id, accounts: readAccounts([...accounts, { id, name: cleanName(name) || own }]) };
 }
 
 // The list with one account changed.

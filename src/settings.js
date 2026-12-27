@@ -13,6 +13,9 @@ const SETTINGS = {
   quickLock: [true, false],
   hello: [false, true],
   hideNames: [false, true], // in every notification
+  mute: [false, true], // no sound with notifications; calls still ring
+  // own: the sounds of the chat pages and of Windows. The others are in shell/sounds.js.
+  sound: ['own', 'bell', 'chime', 'drop', 'glass', 'harp', 'knock', 'soft', 'wood'],
   dailyCheck: [true, false], // for updates
 };
 

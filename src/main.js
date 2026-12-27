@@ -49,14 +49,15 @@ const SHELL_URL = pathToFileURL(path.join(__dirname, 'shell', 'index.html')).hre
 const forTests = (name) => (!app.isPackaged && process.env[name]) || '';
 
 // The official page of each app. ready and signIn: parts of the page that show whether
-// someone is signed in.
+// someone is signed in. tone: the sound file that it plays with a new message. sure: no other
+// sound of the page has a name like this.
 const PAGES = {
   whatsapp: {
     startUrl: forTests('WHATSLOCK_TEST_URL') || 'https://web.whatsapp.com/',
     icon: forTests('WHATSLOCK_TEST_ICONS') || 'https://web.whatsapp.com/favicon.ico',
     css: require('./blur-whatsapp'),
     parts: PARTS.whatsapp,
-    signs: { ready: '#pane-side', signIn: '[data-ref] canvas', countInTitle: true },
+    signs: { ready: '#pane-side', signIn: '[data-ref] canvas', countInTitle: true, tone: { file: '^https://static\\.whatsapp\\.net/[^?#]+\\.mp3', sure: false } },
   },
   // Telegram has two official web versions. Version A shows you as online as soon as it
   // starts, even in the background. Version K waits until it is really used.
@@ -65,13 +66,14 @@ const PAGES = {
     icon: forTests('WHATSLOCK_TEST_ICONS') || 'https://web.telegram.org/k/assets/img/favicon.ico',
     css: require('./blur-telegram'),
     parts: PARTS.telegram,
-    signs: { ready: 'body:not(.has-auth-pages) #page-chats', signIn: '#auth-pages' },
+    signs: { ready: 'body:not(.has-auth-pages) #page-chats', signIn: '#auth-pages', tone: { file: '/assets/audio/notification\\.mp3$', sure: true } },
   },
 };
 const HOME = 'home';
 const SEND = 'send'; // "Send to several chats"
 const SHARE = 'share'; // choosing a chat for files from Windows
 const MAIL = 'mail'; // the emails of all Gmail accounts
+const SOUND_PAUSE = 1_000; // messages that come at the same time make one sound
 const partitionOf = (id) => `persist:${id}`;
 
 const chats = {}; // the page of each account, by the account's id
@@ -102,6 +104,7 @@ let choosing = false; // a window of Windows to choose a folder or files is open
 let mailPlace = null; // where the window has room for the open email
 let clickedEmail = null; // from a notification, while the app is locked
 let wasPrivate = true;
+let rangAt = 0;
 const blurSwitch = new BlurSwitch();
 const screenStatus = () => applyChoice(screens.status, store.settings.blur);
 const sender = new Sender({ changed: () => sync() });
@@ -124,6 +127,7 @@ const files = new Files({
 
 const notices = new MailNotices({
   Notification,
+  isSilent: () => soundFor() !== 'own',
   open: (email) => {
     if (!mailIds().length) return; // an old one, the account is gone
     clickedEmail = email;
@@ -140,6 +144,20 @@ const mailView = new MailView({ window: () => win, openOutside });
 const isPrivate = () => phase !== 'open' || store.settings.hideNames || blurSwitch.apply(screenStatus()).blur;
 const mailIds = () => store.accounts.map(({ id }) => id).filter((id) => !isChat(id));
 
+// What is heard with a notification. own: the sound of the page or of Windows. app: the one that
+// the user chose, which the app's own window plays.
+function soundFor(account) {
+  const { mute, sound } = store.settings;
+  if (mute || account?.quiet) return 'none';
+  return sound === 'own' ? 'own' : 'app';
+}
+
+function playSound() {
+  if (soundFor() !== 'app' || Date.now() - rangAt < SOUND_PAUSE || !win || win.isDestroyed()) return;
+  rangAt = Date.now();
+  win.webContents.send('shell:sound', store.settings.sound);
+}
+
 // away: this page must look offline, because nobody is looking at it. While the app sends
 // messages from an account or opens a chat for a file, that account is in use. working: the
 // page must also believe that it has the focus. WhatsApp marks nothing as read without it;
@@ -154,7 +172,7 @@ function privacyState(chat) {
   const working = !locked && reader.account === id && Boolean(chat.parts.wantsFocus);
   return {
     blur, strength: settings.strength, away: !seen && !working && ![sender.account, files.account].includes(id), working,
-    private: blur || locked || settings.hideNames, quiet: own?.quiet === true,
+    private: blur || locked || settings.hideNames, quiet: own?.quiet === true, sound: soundFor(own),
     account: hasTwin(accounts, id) ? own?.name : '',
   };
 }
@@ -600,6 +618,12 @@ function registerIpc() {
     sync();
     focusContent(); // so typing goes to the chat again
   });
+  handle('shell:mute', (on) => {
+    if (phase !== 'open') return;
+    store.saveSetting('mute', on === true);
+    sync();
+    focusContent();
+  });
   handle('shell:show', (id) => {
     if (phase !== 'open') return;
     if (id === MAIL) { // a click on Mail goes back to the list, or from another place to the email that is being written
@@ -691,7 +715,7 @@ function registerIpc() {
     if (phase !== 'settings') return { error: 'Unlock the app first.' };
     if (!isChat(String(kind))) return { error: 'Unknown app.' };
     const added = addAccount(store.accounts, kind, name);
-    if (!added) return { error: 'This app already has two accounts.' };
+    if (!added) return { error: 'This app already has five accounts.' };
     // Never show an older sign-in that was left behind in this place.
     await clearSignIn(partitionOf(added.id));
     store.saveAccounts(added.accounts);
@@ -830,7 +854,7 @@ function registerIpc() {
     const chat = chats[idOf(event.sender)];
     event.returnValue = chat
       ? { name: chat.name, css: chat.css, signs: chat.signs, privacy: privacyState(chat) }
-      : { name: '', css: '', signs: null, privacy: { blur: true, strength: 'normal', away: true, private: true, quiet: false, account: '' } };
+      : { name: '', css: '', signs: null, privacy: { blur: true, strength: 'normal', away: true, private: true, quiet: false, sound: 'own', account: '' } };
   });
   // A notification was clicked. While locked, this only decides what opens after unlocking.
   ipcMain.on('chat:activate', (event) => {
@@ -845,6 +869,8 @@ function registerIpc() {
     inbox.add(id, from, text);
     sync();
   });
+  // The page would play its own sound now.
+  ipcMain.on('chat:tone', (event) => { if (idOf(event.sender)) playSound(); });
   ipcMain.on('chat:report', (event, report) => {
     const id = idOf(event.sender);
     if (!id) return;
@@ -976,10 +1002,16 @@ function start() {
     openBrowser: (url) => shell.openExternal(url),
     files: new MailFiles({ downloads, openPath: (file) => shell.openPath(file), showItem: (file) => shell.showItemInFolder(file) }),
     changed: sync,
-    notSent: (id) => { if (phase !== 'open' || current !== MAIL || !win.isFocused()) notices.tellNotSent(id); },
+    notSent: (id) => {
+      if (phase === 'open' && current === MAIL && win.isFocused()) return;
+      notices.tellNotSent(id);
+      playSound();
+    },
     arrived: (id, emails) => {
       const own = store.accounts.find((account) => account.id === id);
-      if (own && !own.quiet) notices.tell(emails.map((email) => ({ ...email, account: id })), { id, hidden: isPrivate(), account: hasTwin(store.accounts, id) ? own.name : '' });
+      if (!own || own.quiet) return;
+      notices.tell(emails.map((email) => ({ ...email, account: id })), { id, hidden: isPrivate(), account: hasTwin(store.accounts, id) ? own.name : '' });
+      playSound();
     },
   });
 

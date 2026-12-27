@@ -23,6 +23,7 @@
       <button type="button" class="small" id="update-ready" hidden>Update ready</button>
       <span class="group">
         <button type="button" id="blur"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l14 14M8.2 4.7A8.6 8.6 0 0 1 10 4.5c4.6 0 7.2 5.5 7.2 5.5a13 13 0 0 1-2 2.8M5.3 6.4A12.8 12.8 0 0 0 2.8 10S5.4 15.5 10 15.5c1.2 0 2.3-.4 3.2-.9M8.3 8.4a2.3 2.3 0 0 0 3.2 3.2"/></svg><span class="unseen"></span></button>
+        <button type="button" id="mute"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 13.6V8.9a4.8 4.8 0 0 1 9.6 0v4.7l1.4 1.6H3.8zM8.4 17.3a1.8 1.8 0 0 0 3.2 0"/><path class="slash" d="M3 3l14 14"/></svg><span class="unseen"></span></button>
         <button type="button" id="open-settings" title="Settings"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 4.5 8.7 2.4 11.3 2.4 11.5 4.5 12.8 5 14.4 3.7 16.3 5.6 15 7.2 15.5 8.5 17.6 8.7 17.6 11.3 15.5 11.5 15 12.8 16.3 14.4 14.4 16.3 12.8 15 11.5 15.5 11.3 17.6 8.7 17.6 8.5 15.5 7.2 15 5.6 16.3 3.7 14.4 5 12.8 4.5 11.5 2.4 11.3 2.4 8.7 4.5 8.5 5 7.2 3.7 5.6 5.6 3.7 7.2 5z"/><circle cx="10" cy="10" r="2.3"/></svg><span class="unseen">Settings</span></button>
         <button type="button" id="lock" title="Lock now"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 9h10.8v7.6H4.6zM7 9V6.4a3 3 0 0 1 6 0V9"/></svg><span class="unseen">Lock now</span></button>
       </span>
@@ -228,6 +229,23 @@
             <span><b>Always hide names and messages</b><small>When this is off, they are hidden only while the blur is on or the app is locked.</small></span>
             <input type="checkbox" data-setting="hideNames">
           </label>
+          <label class="option">
+            <span><b>Mute notification sounds</b><small>Notifications still show, without a sound. Calls still ring. The bell at the top does the same.</small></span>
+            <input type="checkbox" data-setting="mute">
+          </label>
+          <h3 id="sound-title">Sound for new messages and emails</h3>
+          <div class="sounds" id="sounds" role="radiogroup" aria-labelledby="sound-title">
+            <label><input type="radio" name="sound" value="own" data-setting="sound">Original</label>
+            <label><input type="radio" name="sound" value="bell" data-setting="sound">Bell</label>
+            <label><input type="radio" name="sound" value="chime" data-setting="sound">Chime</label>
+            <label><input type="radio" name="sound" value="drop" data-setting="sound">Drop</label>
+            <label><input type="radio" name="sound" value="glass" data-setting="sound">Glass</label>
+            <label><input type="radio" name="sound" value="harp" data-setting="sound">Harp</label>
+            <label><input type="radio" name="sound" value="knock" data-setting="sound">Knock</label>
+            <label><input type="radio" name="sound" value="soft" data-setting="sound">Soft</label>
+            <label><input type="radio" name="sound" value="wood" data-setting="sound">Wood</label>
+          </div>
+          <p class="note" id="sound-note"></p>
           <h3>Show notifications from</h3>
           <div id="loud"></div>
         </section>
@@ -406,8 +424,8 @@
     <form>
       <h2 id="add-title">Add an account</h2>
       <div class="choices" role="radiogroup" aria-label="App">
-        <label class="choice"><input type="radio" name="app" value="whatsapp" required><img data-app="whatsapp" src="mark-whatsapp.svg" width="22" height="22" alt=""><b>WhatsApp</b><small hidden>Two accounts already</small></label>
-        <label class="choice"><input type="radio" name="app" value="telegram"><img data-app="telegram" src="mark-telegram.svg" width="22" height="22" alt=""><b>Telegram</b><small hidden>Two accounts already</small></label>
+        <label class="choice"><input type="radio" name="app" value="whatsapp" required><img data-app="whatsapp" src="mark-whatsapp.svg" width="22" height="22" alt=""><b>WhatsApp</b><small hidden>Five accounts already</small></label>
+        <label class="choice"><input type="radio" name="app" value="telegram"><img data-app="telegram" src="mark-telegram.svg" width="22" height="22" alt=""><b>Telegram</b><small hidden>Five accounts already</small></label>
         <label class="choice"><input type="radio" name="app" value="gmail"><img data-app="gmail" src="mark-gmail.svg" width="22" height="22" alt=""><b>Gmail</b><small hidden>Five accounts already</small></label>
       </div>
       <label>Name for this account <input type="text" name="title" maxlength="20" autocomplete="off" placeholder="For example, Work"></label>
@@ -502,6 +520,7 @@
   <template id="step"><div><svg class="sent" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5l4.5 4.5 8.5-10"/></svg><svg class="next" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.8V10l3 2"/></svg><svg class="waiting" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/></svg><svg class="failed" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg><svg class="unsure" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7.2a3 3 0 1 1 4 2.8c-.7.3-1 .8-1 1.5v.7M10 15.5v.01"/></svg><b><span class="private" dir="auto"></span></b><small></small></div></template>
 
   <script src="shell.js"></script>
+  <script src="sounds.js"></script>
   <script src="settings.js"></script>
   <script src="chats.js"></script>
   <script src="send.js"></script>

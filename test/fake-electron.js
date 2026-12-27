@@ -86,7 +86,7 @@ function fromPartition(name) {
 
 const notifications = [];
 class Notification extends EventEmitter {
-  constructor({ title, body }) { super(); Object.assign(this, { title, body }); }
+  constructor({ title, body, silent }) { super(); Object.assign(this, { title, body, silent }); }
   show() { notifications.push(this); }
   close() { this.closed = true; }
 }

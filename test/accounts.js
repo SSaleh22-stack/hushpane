@@ -175,10 +175,9 @@ run(async () => {
     assert.deepEqual(await inShell("[...document.querySelectorAll('#names input')].map((field) => field.value)"), ['Personal', 'Telegram', 'Work']);
     await shot('33-settings');
     await press('open-add');
-    assert.deepEqual(await inShell("[...document.querySelectorAll('#add [name=app]')].map((choice) => [choice.value, choice.disabled, choice.checked].join())"), ['whatsapp,false,true', 'telegram,true,false']);
+    assert.deepEqual(await inShell("[...document.querySelectorAll('#add [name=app]')].map((choice) => [choice.value, choice.disabled, choice.checked].join())"), ['whatsapp,false,true', 'telegram,false,false']);
     await shot('34-add-account');
     await press('add-cancel');
-    assert.ok((await inShell("window.lockApp.addAccount('telegram', 'Third')")).error);
     await press('close-settings');
     await until('back', () => whats.phase === 'open');
   });
@@ -208,7 +207,7 @@ run(async () => {
     await shot('37-home-four');
     setScreens(false);
     await settings();
-    assert.equal(await inShell("document.getElementById('open-add').hidden"), true);
+    assert.equal(await inShell("document.getElementById('open-add').hidden"), false, 'there is room for more');
   });
   await step('removing one account keeps the others signed in', async () => {
     const before = [await linked('whatsapp'), await linked('telegram'), await linked('telegram-2')];

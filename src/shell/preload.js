@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('lockApp', {
   cancelChange: () => ipcRenderer.invoke('shell:cancel-change'),
   lock: () => ipcRenderer.invoke('shell:lock'),
   setBlur: (on) => ipcRenderer.invoke('shell:blur', on),
+  setMute: (on) => ipcRenderer.invoke('shell:mute', on),
+  onSound: (listener) => { ipcRenderer.on('shell:sound', (_event, name) => listener(name)); },
   show: (id) => ipcRenderer.invoke('shell:show', id),
   addAccount: (app, name) => ipcRenderer.invoke('shell:add-account', app, name),
   renameAccount: (id, name) => ipcRenderer.invoke('shell:rename-account', id, name),

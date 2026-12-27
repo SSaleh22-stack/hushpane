@@ -1,7 +1,7 @@
 'use strict';
 // Runs before the chat page's own code. The page gets no access to Node or to the app.
-// It can only cause three things: bring the window to the front, add a line to the
-// messages on Home, and give the number of unread chats.
+// It can only cause four things: bring the window to the front, add a line to the
+// messages on Home, give the number of unread chats, and play the sound that the user chose.
 
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
@@ -28,7 +28,7 @@ if (!markBlur(privacy)) {
 }
 
 // This function runs inside the page itself, so it must be self-contained.
-function installInPage(name, initial, tell) {
+function installInPage(name, tone, initial, tell) {
   let state = initial;
 
   // --- Offline while minimized, locked or behind the other app -----------------
@@ -67,8 +67,34 @@ function installInPage(name, initial, tell) {
   Navigator.prototype.setAppBadge = async function setAppBadge(count) { tell.unread(Number(count) || 0); };
   Navigator.prototype.clearAppBadge = async function clearAppBadge() { tell.unread(0); };
 
+  // --- The sound of new messages --------------------------------------------------
+  // Both pages play a file of their own with a new message, not a sound of Windows. When the
+  // user turned sounds off or chose another one, that file stays silent. state.sound says so:
+  // "own", "none", or "app", and then the app plays its sound at this moment. So it follows
+  // what the user set in the page, like chats without sound. Calls and voice messages are other
+  // files and are never stopped.
+  const media = HTMLMediaElement.prototype;
+  const { pause: nativePause, play: nativePlay } = media;
+  const NOTICE_TIME = 3_000;
+  let noticedAt = -Infinity;
+  let toneFile = '';
+  const isTone = (element) => {
+    if (!tone || element.loop || !new RegExp(tone.file).test(element.src)) return false;
+    // In WhatsApp more short sounds have a name like this. The one that comes with a
+    // notification is the right one. Without any sound, the others may stay silent too.
+    if (tone.sure || performance.now() - noticedAt < NOTICE_TIME) toneFile = element.src;
+    return element.src === toneFile || state.sound === 'none';
+  };
+  media.play = function play() {
+    if (!isTone(this) || state.sound === 'own') return nativePlay.call(this);
+    this.autoplay = false; // Telegram's would also start by itself
+    nativePause.call(this);
+    if (state.sound === 'app') tell.tone();
+    return Promise.resolve();
+  };
+
   // --- Notifications without names while blurred or locked ---------------------
-  // With two accounts in the same app, the title also says which one it is.
+  // With more accounts in the same app, the title also says which one it is.
   const withAccount = (title) => (state.account && state.account !== title ? `${title} (${state.account})` : title);
   const live = new Set();
   const redact = (options) => ({
@@ -86,12 +112,14 @@ function installInPage(name, initial, tell) {
   if (NativeNotification) {
     window.Notification = class Notification extends NativeNotification {
       constructor(title, options) {
+        noticedAt = performance.now();
         if (state.quiet) {
           tell.message(String(title), String(options?.body ?? ''));
           return unseen(title, options);
         }
         const hide = state.private;
-        super(withAccount(hide ? name : title), hide ? redact(options) : options);
+        const shown = hide ? redact(options) : options;
+        super(withAccount(hide ? name : title), state.sound === 'own' ? shown : { ...shown, silent: true });
         tell.message(String(title), String(options?.body ?? ''));
         if (!hide) live.add(this);
         this.addEventListener('close', () => live.delete(this));
@@ -128,8 +156,9 @@ function installInPage(name, initial, tell) {
 let badge = 0;
 const updatePage = contextBridge.executeInMainWorld({
   func: installInPage,
-  args: [name, privacy, {
+  args: [name, signs?.tone ?? null, privacy, {
     click: () => ipcRenderer.send('chat:activate'),
+    tone: () => ipcRenderer.send('chat:tone'),
     message: (from, text) => ipcRenderer.send('chat:message', from, text),
     unread: (count) => { badge = count; },
   }],

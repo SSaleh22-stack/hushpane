@@ -857,6 +857,16 @@ test('notifications: hidden when private, and one for many', () => {
   assert.equal(shown.at(-1).closed, undefined, 'the user already closed this one');
   for (let i = 0; i < 60; i += 1) notices.tell([email(`n${i}`)], { id: 'gmail', hidden: false, account: '' });
   assert.equal(shown.slice(-60).filter(({ closed }) => closed).length, 10, 'not more than 50 are kept');
+
+  assert.equal(shown.at(-1).silent, false, 'with the sound of Windows');
+  let silent = true;
+  const muted = new MailNotices({ Notification, open: () => {}, isSilent: () => silent });
+  muted.tell([email('Sara')], { hidden: false, account: '' });
+  muted.tellNotSent('gmail');
+  assert.deepEqual(shown.slice(-2).map((notice) => notice.silent), [true, true]);
+  silent = false;
+  muted.tell([email('Sara')], { hidden: false, account: '' });
+  assert.equal(shown.at(-1).silent, false);
 });
 
 // --- What an email may show ---------------------------------------------------------------------

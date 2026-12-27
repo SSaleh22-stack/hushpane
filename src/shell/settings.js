@@ -19,8 +19,8 @@ function showPage(id) {
   $('page').scrollTop = 0;
 }
 
-const PER_APP = { whatsapp: 2, telegram: 2, gmail: 5 };
-const isFull = (kind) => (kind === 'gmail' && !canMail) || [...accounts, ...gmails].filter((account) => account.app === kind).length >= PER_APP[kind];
+const MOST_ACCOUNTS = 5; // in each app; also in accounts.js
+const isFull = (kind) => (kind === 'gmail' && !canMail) || [...accounts, ...gmails].filter((account) => account.app === kind).length >= MOST_ACCOUNTS;
 
 function renderAccounts() {
   const all = [...accounts, ...gmails];
@@ -33,8 +33,8 @@ function renderAccounts() {
     row.querySelector('button').hidden = !isMail(account) && accounts.length < 2; // one chat account stays
     row.querySelector('button').setAttribute('aria-label', `Remove ${account.full}`);
   });
-  $('open-add').hidden = Object.keys(PER_APP).every(isFull);
-  put($('accounts-note'), canMail ? 'Up to two WhatsApp, two Telegram and five Gmail accounts. The names are only for you.' : 'Up to two accounts in each app. The names are only for you.');
+  $('open-add').hidden = ['whatsapp', 'telegram', 'gmail'].every(isFull);
+  put($('accounts-note'), 'Up to five accounts in each app. The names are only for you. Every WhatsApp and Telegram account stays open, so many of them can make a PC slow.');
   fill($('loud'), 'loud-account', all, (row, account) => {
     setLogo(row.querySelector('img'), account.app);
     put(row.querySelector('b'), account.name);
@@ -81,6 +81,11 @@ const BLUR_NOTES = {
   on: 'On from the start, also with one screen. If you turn it off at the top, it comes back when you open the app again or connect another screen.',
 };
 
+const SOUND_NOTES = {
+  own: 'WhatsApp and Telegram play their own sounds, and emails the one of Windows. Click another one to hear it.',
+  other: 'The same sound for WhatsApp, Telegram and emails. Click it to hear it again.',
+};
+
 function renderSettings({ phase, settings, helloAvailable, quickLockTaken, update, downloads }) {
   if (phase !== 'settings') {
     for (const id of ['names', 'loud', 'downloads']) $(id).replaceChildren(); // so no names stay behind
@@ -95,6 +100,7 @@ function renderSettings({ phase, settings, helloAvailable, quickLockTaken, updat
   }
   put($('downloads'), downloads.path);
   put($('blur-note'), BLUR_NOTES[settings.blur]);
+  put($('sound-note'), SOUND_NOTES[settings.sound] ?? SOUND_NOTES.other);
   put($('quick-note'), quickLockTaken
     ? 'Not working now: another program uses these keys.'
     : 'Locks and minimizes the app from any program.');
@@ -138,6 +144,10 @@ for (const option of options) {
     }
   });
 }
+
+// Also a click on the one that is chosen already, and the arrow keys.
+$('sounds').addEventListener('click', ({ target }) => { if (target.matches('input')) playSound(target.value); });
+app.onSound(playSound);
 
 const accountOf = (element) => [...accounts, ...gmails].find(({ id }) => id === element.closest('[data-item]')?.dataset.item);
 $('loud').addEventListener('change', (event) => {
