@@ -1,16 +1,19 @@
 'use strict';
 // The emails of all Gmail accounts, laid out like Gmail: the accounts at the side, the tabs
-// with their lists, the head of the open email, and signing in to Google. The text of an email is never on this page: the app puts a sealed page of its own
-// in the empty box (#email-body), and this page only says where that box is.
+// with their lists, the head of the open email, and signing in to Google. The text of an
+// email is never on this page: the app puts a sealed page of its own in the empty box
+// (#email-body), and this page only says where that box is. Writing an email is in letter.js.
 
 let lastPlace; // the last place that the app was told
 let connectingTo = null; // the sign-in that the window is about
 let mailShown = false;
 let lastList = ''; // the tab and account in front, to start a new list at its top
 let lastOpen = null; // the email in front of the list
+let isWriting = false; // the email that the user writes is in front of both
 
-// Gmail's own tabs, with drawings of this app.
+// Gmail's own tabs after one with everything in the inbox, with drawings of this app.
 const MAIL_TABS = {
+  all: { name: 'All mails', icon: 'M3 7.5h14v9H3zM3.3 7.9l6.7 4.8 6.7-4.8M5 4h10' },
   primary: { name: 'Primary', icon: 'M3 3.5h14v13H3zM3 11.5h4a3 3 0 0 0 6 0h4' },
   promotions: { name: 'Promotions', icon: 'M3 3h7l7.2 7.2-6.9 6.9L3 10zM6.7 6.7v.01' },
   social: { name: 'Social', icon: 'M7.5 9.4a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6zM2.5 16.2c0-2.6 2.2-4.2 5-4.2s5 1.6 5 4.2zM12.6 9.2a2.6 2.6 0 0 0 0-5.2M14.6 12.4c1.8.5 2.9 1.9 2.9 3.8' },
@@ -141,21 +144,22 @@ function drawFiles(files, folder) {
   });
 }
 
-function drawEmail(open, tab, folder) {
+// writing: the user writes an email, which is in front of this.
+function drawEmail(open, folder, writing = false) {
   const id = open && `${open.account} ${open.email}`;
   const before = lastOpen;
   lastOpen = id;
-  $('email-list').hidden = Boolean(open);
-  $('email-open').hidden = !open;
+  $('email-list').hidden = writing || Boolean(open);
+  $('email-open').hidden = writing || !open;
   if (!open) {
     for (const part of ['email-subject', 'email-tab', 'email-from', 'email-address', 'email-to', 'email-when', 'email-face']) put($(part), '');
     $('email-files').replaceChildren();
     // Back in the list, the keyboard goes on where it was.
-    if (before && mailShown) [...$('emails').children].find((row) => row.dataset.item === before)?.focus({ preventScroll: true });
+    if (before && mailShown && !writing) [...$('emails').children].find((row) => row.dataset.item === before)?.focus({ preventScroll: true });
     return;
   }
   put($('email-subject'), subjectOf(open));
-  put($('email-tab'), MAIL_TABS[tab].name);
+  put($('email-tab'), MAIL_TABS[open.tab].name);
   drawFace($('email-face'), open.from);
   put($('email-from'), open.from);
   put($('email-address'), open.address && `<${open.address}>`);
@@ -163,13 +167,14 @@ function drawEmail(open, tab, folder) {
   put($('email-when'), whenText(open.at));
   put($('email-unread').querySelector('span'), open.unread ? 'Mark as read' : 'Mark as unread');
   $('email-unread').dataset.unread = open.unread ? '' : 'yes';
-  $('email-unread').disabled = open.status !== 'shown';
+  for (const button of ['email-unread', 'email-reply', 'email-reply-all']) $(button).disabled = open.status !== 'shown';
+  $('email-reply-all').hidden = !open.others;
   $('email-problem').hidden = open.status === 'shown';
   put($('email-problem'), open.status === 'loading' ? 'Loading the email…' : open.problem);
   $('email-pictures').hidden = open.pictures !== 'hidden';
   drawFiles(open.files, folder);
   $('email-body').hidden = open.status !== 'shown';
-  if (id !== before) $('email-open').focus();
+  if (id !== before && !writing) $('email-open').focus();
 }
 
 function renderMail(state, front) {
@@ -179,14 +184,21 @@ function renderMail(state, front) {
     lastList = '';
     for (const id of ['emails', 'mail-filter', 'mail-tabs', 'mail-notes', 'mark-mail-text']) $(id).replaceChildren(); // so no names stay behind
     drawEmail(null);
-    put($('mail-error'), '');
+    drawLetter(null);
+    isWriting = false;
+    for (const id of ['mail-error', 'mail-sent']) put($(id), '');
     return;
   }
   drawNotes();
   drawAccounts(state.mailbox);
   drawTabs(state.mailbox);
   drawEmails(state.mailbox);
-  drawEmail(state.mailbox.open, state.mailbox.tab, state.downloads.name);
+  const wasWriting = isWriting;
+  isWriting = Boolean(state.mailbox.letter?.shown);
+  drawEmail(state.mailbox.open, state.downloads.name, isWriting);
+  drawLetter(state.mailbox.letter);
+  put($('mail-sent'), state.mailbox.sent ? 'Your email was sent.' : '');
+  if (wasWriting && !isWriting) $(state.mailbox.open ? 'email-open' : 'mail').focus();
   placeBody();
 }
 
@@ -232,8 +244,10 @@ $('mail-look').addEventListener('click', () => {
 });
 $('mail-look').addEventListener('animationend', () => $('mail-look').classList.remove('turning'));
 $('email-back').addEventListener('click', () => app.closeEmail());
-document.addEventListener('keydown', ({ key }) => {
-  if (key === 'Escape' && lastOpen && !document.querySelector('dialog[open]')) app.closeEmail();
+document.addEventListener('keydown', ({ key, isComposing }) => {
+  if (key !== 'Escape' || isComposing || document.querySelector('dialog[open]')) return;
+  if (isWriting) app.hideLetter();
+  else if (lastOpen) app.closeEmail();
 });
 $('mail-notes').addEventListener('click', (event) => {
   const account = event.target.closest('button') && gmailOf(event.target.closest('[data-item]').dataset.item);
@@ -257,9 +271,10 @@ $('email-show').addEventListener('click', () => app.showPictures());
 
 $('mark-mail-open').addEventListener('click', () => {
   const only = gmailOf($('mail-filter').querySelector(':checked')?.value);
-  const { name } = MAIL_TABS[$('mail-tabs').querySelector('[aria-selected="true"]').dataset.tab];
+  const { tab } = $('mail-tabs').querySelector('[aria-selected="true"]').dataset;
+  const all = tab === 'all';
   const where = only ? ` of ${only.name}` : gmails.length < 2 ? '' : gmails.length === 2 ? ' of both accounts' : ` of all ${gmails.length} accounts`;
-  put($('mark-mail-text'), `This marks every unread email in ${name}${where} as read, also older ones, and also on your phone. The other tabs stay as they are.`);
+  put($('mark-mail-text'), `This marks every unread email in ${all ? 'all tabs' : MAIL_TABS[tab].name}${where} as read, also older ones, and also on your phone.${all ? '' : ' The other tabs stay as they are.'}`);
   $('mark-mail').showModal();
   placeBody();
 });

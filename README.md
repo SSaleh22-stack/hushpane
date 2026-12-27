@@ -10,7 +10,7 @@ Hushpane is independent. WhatsApp, Meta, Telegram and Google did not make it and
 - **Offline when minimized.** The chat pages are told that nobody is looking, so you do not appear online. Notifications keep arriving.
 - **Blur.** Names, messages and pictures are blurred while a second screen is connected. In Settings you can also keep it always off or always on, and a button turns it on or off at any time. Point at a chat or message to read only that one.
 - **Home.** A column for each chat account with its newest messages, and one for Mail with the unread emails. Up to two WhatsApp, two Telegram and five Gmail accounts.
-- **Gmail in one inbox.** The emails of all your Gmail accounts in one list, newest first, or only those of one account, in the same tabs as in Gmail: Primary, Promotions, Social, Updates and Forums. Read them, open or save their files, mark them as read or unread, or open them in Gmail to answer. The blur and the lock cover them too.
+- **Gmail in one inbox.** The emails of all your Gmail accounts in one list, newest first, or only those of one account, in the same tabs as in Gmail: Primary, Promotions, Social, Updates and Forums. One more tab, All mails, has everything in the inbox. Read them, answer them, write new ones with files, open or save the files you got, and mark emails as read or unread. The blur and the lock cover them too.
 - **Send to several chats.** Up to 20 chats, one after the other, with a pause of 5 to 60 seconds.
 - **Mark as read.** Marks the unread chats of all accounts, or of only one, as read in WhatsApp and Telegram themselves, and the unread emails in Primary in Gmail. The other tabs have a button of their own. Muted chats too, archived chats not. It asks first and can be stopped.
 - **Files from a folder.** Right-click up to 30 files, choose "Send to" and then Hushpane, and pick a chat. In Windows 11, "Send to" is behind "Show more options". The files wait in the chat until you press send yourself. Settings can take Hushpane out of that menu.
@@ -36,13 +36,14 @@ New versions are found inside the app. Each one is signed, and the app refuses f
 ## Gmail
 
 - You sign in on Google's own page in your normal browser. Hushpane never sees your Google password.
-- Google shows a warning that it has not verified Hushpane, because that check costs money every year. Hushpane then asks for the permission to read your email and to change it, which Google needs for "mark as read". Hushpane never writes, sends or deletes an email.
+- Google shows a warning that it has not verified Hushpane, because that check costs money every year. Hushpane then asks for one permission, to read, write and send your email. It is the smallest one at Google that can also mark emails as read. An email is only sent when you press Send, and Hushpane never deletes one.
 - Google gives Hushpane a key for each account. Windows encrypts it for your Windows user. When you remove the account in Settings, Hushpane deletes the key and ends the access at Google. That also signs out Hushpane on your other PCs with the same Gmail account.
-- Emails are only kept in memory and never saved on the PC, except the files that you open or save. Once a minute, Hushpane asks Google whether anything is new.
+- Emails are only kept in memory and never saved on the PC, except the files that you open or save. That is also true for the email you are writing: it stays when Hushpane locks, but not when you close Hushpane for good. It asks before that. Once a minute, Hushpane asks Google whether anything is new.
 - An email can run no code. Pictures from the internet stay hidden until you ask for them, because they tell the sender that you opened the email. Links open in your normal browser.
 - Click a file in an email to open it in its Windows program. Hushpane first saves it in your Downloads folder, and it stays there until you delete it. The arrow only saves it. You can choose another folder in Settings, General.
 - Files that could run something, such as programs and web pages, can be saved but not opened from an email.
-- To answer, open the email in Gmail.
+- You can write one email at a time, with up to 25 MB of files. An answer goes out from the account that got the email. What you sent is in Sent in Gmail. Your signature from Gmail is not added.
+- To forward an email, open it in Gmail.
 
 ## In the Windows "Share" window
 

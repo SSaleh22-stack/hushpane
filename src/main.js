@@ -98,7 +98,7 @@ let updater = null;
 let listed = null; // the chats that a sending screen shows: { account, chats }
 let listing = 0; // counts the lists that were asked for: only the last one is used
 let mail = null;
-let choosing = false; // the window for the folder for downloads is open
+let choosing = false; // a window of Windows to choose a folder or files is open
 let mailPlace = null; // where the window has room for the open email
 let clickedEmail = null; // from a notification, while the app is locked
 let wasPrivate = true;
@@ -338,6 +338,15 @@ function paint() {
 
 const useTheme = () => { nativeTheme.themeSource = store.settings.theme === 'auto' ? 'system' : store.settings.theme; };
 
+// An email is only in memory until it is sent. Says nothing about it, for when the app is locked.
+function mayLoseEmail() {
+  bringToFront();
+  return dialog.showMessageBoxSync(win, {
+    type: 'warning', title: DISPLAY_NAME, message: 'You have an email that is not sent yet.', detail: `If you close ${DISPLAY_NAME} now, it is lost.`,
+    buttons: ['Keep it open', 'Close and lose it'], defaultId: 0, cancelId: 0, noLink: true,
+  }) === 1;
+}
+
 function quit() {
   quitting = true;
   win.close();
@@ -372,6 +381,7 @@ function everySecond() {
 
 // The files in this folder were checked before.
 async function installUpdate(folder) {
+  if (mail.letter.unsent) throw Object.assign(new Error('An email is not sent'), { shown: 'You have an email that is not sent yet. Send or discard it in Mail, then update.' });
   const restart = await windows.applyUpdate(folder);
   quitting = true;
   lock();
@@ -592,7 +602,10 @@ function registerIpc() {
   });
   handle('shell:show', (id) => {
     if (phase !== 'open') return;
-    if (id === MAIL) mail.closeEmail(); // a click on Mail goes back to the list
+    if (id === MAIL) { // a click on Mail goes back to the list, or from another place to the email that is being written
+      if (current === MAIL) mail.letter.hide();
+      mail.closeEmail();
+    }
     if (id === HOME || Object.hasOwn(chats, id) || (id === MAIL && mailIds().length)) bringForward(id);
   });
   // From the list on Home.
@@ -777,6 +790,28 @@ function registerIpc() {
     return failed ? { error: 'Not every email could be marked. Please try again.' } : {};
   });
 
+  // --- Writing an email
+  // An email that Google did not take is told in a notification, unless the user sees it here.
+  onMail('shell:write-mail', (kind, discard) => mail.write(String(kind), discard === true));
+  onMail('shell:keep-letter', (fields) => mail.letter.keep(fields));
+  onMail('shell:show-letter', () => mail.letter.show());
+  onMail('shell:hide-letter', () => mail.letter.hide());
+  onMail('shell:discard-letter', (sure) => mail.letter.discard(sure === true));
+  onMail('shell:remove-letter-file', (number) => mail.letter.removeFile(Number(number)));
+  onMail('shell:send-letter', () => { mail.letter.send(); });
+  // Windows shows its own window to choose the files.
+  onMail('shell:add-letter-files', async () => {
+    if (choosing) return {};
+    const startedAt = lockCount;
+    choosing = true;
+    try {
+      const { filePaths = [] } = await dialog.showOpenDialog(win, { title: 'Choose files for this email', buttonLabel: 'Attach', properties: ['openFile', 'multiSelections'] });
+      return filePaths.length && lockCount === startedAt ? mail.letter.addFiles(filePaths) : {};
+    } finally {
+      choosing = false;
+    }
+  });
+
   // The lock screen and Settings ask for confirmation before they send this.
   handle('shell:reset', () => exclusive(async () => {
     if (phase !== 'locked' && phase !== 'settings') return {};
@@ -858,8 +893,14 @@ function createWindow() {
   // pages that nobody is looking, and give them a moment to pass it on.
   win.on('close', (event) => {
     if (closing) return;
+    const stays = store.settings.keepRunning && !quitting && phase !== 'setup';
+    if (!stays && mail.letter.unsent && !mayLoseEmail()) {
+      event.preventDefault();
+      quitting = false;
+      return;
+    }
     leaveFiles();
-    if (store.settings.keepRunning && !quitting && phase !== 'setup') {
+    if (stays) {
       event.preventDefault();
       lock();
       win.hide();
@@ -923,7 +964,7 @@ function start() {
   mail = new Mail({
     google: {
       client: test ? { id: 'test', secret: '' } : client,
-      addresses: test ? { signIn: `${test}/auth`, token: `${test}/token`, revoke: `${test}/revoke`, mail: `${test}/gmail` } : ADDRESSES,
+      addresses: test ? { signIn: `${test}/auth`, token: `${test}/token`, revoke: `${test}/revoke`, mail: `${test}/gmail`, upload: `${test}/upload/gmail` } : ADDRESSES,
       // Kept in memory only, and no cookies.
       fetch: (url, options) => {
         const own = session.fromPartition('google');
@@ -935,6 +976,7 @@ function start() {
     openBrowser: (url) => shell.openExternal(url),
     files: new MailFiles({ downloads, openPath: (file) => shell.openPath(file), showItem: (file) => shell.showItemInFolder(file) }),
     changed: sync,
+    notSent: (id) => { if (phase !== 'open' || current !== MAIL || !win.isFocused()) notices.tellNotSent(id); },
     arrived: (id, emails) => {
       const own = store.accounts.find((account) => account.id === id);
       if (own && !own.quiet) notices.tell(emails.map((email) => ({ ...email, account: id })), { id, hidden: isPrivate(), account: hasTwin(store.accounts, id) ? own.name : '' });

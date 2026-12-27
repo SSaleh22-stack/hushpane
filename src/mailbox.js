@@ -3,7 +3,7 @@
 // asks Google every minute whether anything changed, and only then for the new lists. The
 // emails of a tab are loaded when the user opens it. Until then, only their number is known.
 
-const { TABS } = require('./gmail');
+const { OTHERS, TABS } = require('./gmail');
 
 const MINUTE = 60_000;
 const LONGEST_WAIT = 15 * MINUTE;
@@ -23,9 +23,9 @@ class Mailbox {
   #changed;
   #arrived;
   #emails = new Map(); // by id, newest first, of all tabs that were opened
-  // limit: how many emails to load. more: Google has older ones. used: there is something in it.
-  // many: there are more unread emails than were counted.
-  #tabs = new Map(TABS.map((name) => [name, { opened: name === 'primary', loaded: false, limit: PAGE, more: false, used: false, unread: 0, many: false }]));
+  // ids: the emails in its list. limit: how many to load. more: Google has older ones.
+  // used: there is something in it. many: there are more unread emails than were counted.
+  #tabs = new Map(TABS.map((name) => [name, { opened: name === 'primary', loaded: false, ids: new Set(), limit: PAGE, more: false, used: false, unread: 0, many: false }]));
   #since = null; // the moment of the last look, in Google's own count
   #seen = new Set(); // every email of this session, so nothing is new twice
   #newest = 0;
@@ -50,7 +50,11 @@ class Mailbox {
   }
 
   get gmail() { return this.#gmail; }
-  #in(name) { return [...this.#emails.values()].filter(({ tab }) => tab === name); }
+  // An email knows its own tab, and can be in the list of all emails as well.
+  #in(name) {
+    const { ids } = this.#tabs.get(name);
+    return [...this.#emails.values()].filter(({ id, tab }) => ids.has(id) && (name === 'all' || tab === name));
+  }
   // What there is to show of a tab. from: emails before this moment are not in the list yet,
   // or 0 if they are all there.
   tab(name) {
@@ -111,22 +115,24 @@ class Mailbox {
     const step = this.#step += 1;
     const limits = new Map([...this.#tabs].filter(([, { opened }]) => opened).map(([name, { limit }]) => [name, limit]));
     const [inbox, unread] = await Promise.all([this.#gmail.inbox(limits.get('primary') + 1), this.#gmail.unread()]);
-    const wanted = [...limits].flatMap(([tab, limit]) => inbox[tab].ids.slice(0, limit).map((id) => ({ id, tab })));
-    const added = new Map((await this.#gmail.headers(wanted.map(({ id }) => id).filter((id) => !this.#emails.has(id)))).map((email) => [email.id, email]));
+    const lists = new Map([...limits].map(([name, limit]) => [name, new Set(inbox[name].ids.slice(0, limit))]));
+    const wanted = [...new Set([...lists.values()].flatMap((ids) => [...ids]))];
+    const others = new Map(OTHERS.flatMap((tab) => inbox[tab].ids.map((id) => [id, tab])));
+    // An email that came in between two of the questions can look like one of Primary. So the
+    // email itself says where it is when it is new, or when it was in another tab before.
+    const isKnown = (id) => this.#emails.has(id) && (others.has(id) || this.#emails.get(id).tab === 'primary');
+    const added = new Map((await this.#gmail.headers(wanted.filter((id) => !isKnown(id)))).map((email) => [email.id, email]));
     if (this.#closed) return;
 
     const isUnread = new Set(TABS.flatMap((tab) => unread[tab].ids));
-    const list = wanted.map(({ id, tab }) => {
-      const email = added.get(id) ?? this.#emails.get(id);
-      // An email that came in between two of the questions can look like one of Primary. The
-      // next look puts it right: it starts from a moment before these questions.
-      if (!email || (tab === 'primary' && added.has(id) && email.tab !== tab)) return null;
-      return { ...email, tab, unread: added.has(id) ? email.unread : isUnread.has(id) };
+    const list = wanted.map((id) => {
+      const email = isKnown(id) ? this.#emails.get(id) : added.get(id);
+      return email && { ...email, tab: others.get(id) ?? email.tab, unread: added.has(id) ? email.unread : isUnread.has(id) };
     }).filter(Boolean).sort((a, b) => b.at - a.at);
     for (const [name, tab] of this.#tabs) {
       const { ids, more } = inbox[name];
       Object.assign(tab, { used: ids.length > 0, unread: unread[name].ids.length, many: unread[name].more });
-      if (limits.has(name)) Object.assign(tab, { loaded: true, more: more || ids.length > limits.get(name) });
+      if (lists.has(name)) Object.assign(tab, { loaded: true, ids: lists.get(name), more: more || ids.length > limits.get(name) });
     }
     for (const email of list) this.#correct(email, step);
     this.#emails = new Map(list.map((email) => [email.id, email]));
@@ -141,8 +147,10 @@ class Mailbox {
   }
 
   #count(name, by) {
-    const tab = this.#tabs.get(name);
-    tab.unread = Math.max(0, tab.unread + by);
+    for (const one of new Set([name, 'all'])) {
+      const tab = this.#tabs.get(one);
+      tab.unread = Math.max(0, tab.unread + by);
+    }
   }
 
   // What the user marked after the question was asked counts more than the answer.

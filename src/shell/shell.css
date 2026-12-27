@@ -160,8 +160,8 @@ button.flat:disabled { color: var(--soft); background: none; }
 .rows span.private { font-size: 14px; color: var(--soft); }
 .rows .when { flex-shrink: 0; max-width: 40%; display: grid; justify-items: end; font-size: 13px; color: var(--soft); }
 .rows small { max-width: 100%; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.blurred :is(.rows button, .chats > *, .files > *, #confirm p, .lefts p, #emails button, #email-open h2, .sender, .file):not(:hover) .private,
-.blurred p.private:not(:hover) { filter: blur(var(--blur)); }
+.blurred :is(.rows button, .chats > *, .files > *, #confirm p, .lefts p, #emails button, #email-open h2, .sender, .file, .entry):not(:hover) .private,
+.blurred :is(p, .words).private:not(:hover) { filter: blur(var(--blur)); }
 
 @media (max-width: 860px) {
   #home { padding: 14px 16px 16px; }
@@ -182,7 +182,10 @@ button.flat:disabled { color: var(--soft); background: none; }
 }
 #mail:focus, #email-open:focus { outline: none; }
 
-#mail-filter { padding: 4px 12px 0 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; }
+.aside { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+#write { flex-shrink: 0; align-self: flex-start; height: 52px; margin: 2px 0 0 12px; padding: 0 22px 0 16px; display: flex; align-items: center; gap: 12px; color: var(--on-pill); background: light-dark(#c2e7ff, #004a77); border-radius: 16px; font-size: 14px; white-space: nowrap; }
+#write:hover { box-shadow: 0 1px 4px light-dark(rgb(60 64 67 / .35), rgb(0 0 0 / .6)); }
+#mail-filter { padding: 0 12px 0 0; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; }
 #mail-filter label { position: relative; flex-shrink: 0; height: 36px; padding: 0 14px 0 20px; display: flex; align-items: center; gap: 14px; border-radius: 0 18px 18px 0; font-weight: 400; cursor: pointer; }
 #mail-filter label:hover { background: var(--hover); }
 #mail-filter label:has(:checked) { color: var(--on-pill); background: var(--pill); font-weight: 600; }
@@ -205,6 +208,8 @@ button.flat:disabled { color: var(--soft); background: none; }
 .notes p { min-width: 0; color: var(--text); }
 .notes b { font-weight: 600; }
 .notes button { flex-shrink: 0; height: 36px; padding: 0 14px; font-size: 14px; }
+#mail-sent { flex-shrink: 0; padding: 9px 20px; color: var(--on-pill); background: var(--pill); font-size: 14px; }
+#mail-sent:empty { padding: 0; }
 #mail-error { margin: 0; padding: 10px 20px; border-bottom: 1px solid var(--line); }
 .tools { flex-shrink: 0; height: 48px; padding: 0 20px 0 10px; display: flex; align-items: center; gap: 4px; }
 .tool { height: 36px; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 8px; color: var(--soft); background: none; border-radius: 18px; font-size: 13px; font-weight: 400; white-space: nowrap; }
@@ -218,15 +223,16 @@ button.flat:disabled { color: var(--soft); background: none; }
 
 #email-list { flex-grow: 1; min-height: 0; display: flex; flex-direction: column; }
 #mail-tabs { flex-shrink: 0; display: flex; border-bottom: 1px solid var(--line); }
-#mail-tabs button { position: relative; flex: 0 1 220px; min-width: 0; height: 52px; padding: 0 16px; display: flex; align-items: center; gap: 14px; color: var(--soft); background: none; border: 0; border-radius: 0; font-size: 14px; }
+#mail-tabs button { position: relative; flex: 1 1 auto; max-width: 220px; min-width: 0; height: 52px; padding: 0 16px; display: flex; align-items: center; gap: 14px; color: var(--soft); background: none; border: 0; border-radius: 0; font-size: 14px; }
 #mail-tabs button:hover { background: var(--hover); }
 #mail-tabs button:focus-visible { outline-offset: -3px; }
 #mail-tabs [aria-selected="true"] { color: var(--front); }
 #mail-tabs [aria-selected="true"]::after { content: ""; position: absolute; inset: auto 8px 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--front); }
 #mail-tabs svg { flex-shrink: 0; }
-#mail-tabs span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#mail-tabs span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mail-tabs small { flex-shrink: 0; min-width: 20px; padding: 0 6px; border-radius: 9px; color: #ffffff; background: #1967d2; font-size: 12px; line-height: 18px; text-align: center; }
 #mail-tabs small:empty { display: none; }
+#mail-tabs [data-tab="all"] small { background: #5f6368; }
 #mail-tabs [data-tab="promotions"] small { background: #188038; }
 #mail-tabs [data-tab="updates"] small { background: #a8500a; }
 #mail-tabs [data-tab="forums"] small { background: #8430ce; }
@@ -278,23 +284,56 @@ button.flat:disabled { color: var(--soft); background: none; }
 .file .keep { flex-shrink: 0; width: 44px; justify-content: center; border-left: 1px solid var(--line); }
 @media (max-height: 600px) { #email-files { max-height: 66px; } }
 #email-open > #email-body { flex: 1 1 0; min-height: 60px; margin-right: 16px; }
+
+/* Writing an email */
+#letter { flex-grow: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+#letter > * { flex-shrink: 0; }
+#letter h2 { flex-grow: 1; margin-left: 4px; font-size: 16px; }
+.entry { min-height: 44px; margin: 0 24px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.entry:focus-within { border-color: var(--front); }
+.entry label { flex: 0 0 60px; font-weight: 400; color: var(--soft); }
+.entry > span { flex: 1 1 0; min-width: 0; }
+.entry :is(input, select) { height: 42px; padding: 0; border: 0; border-radius: 0; background: none; font-size: 15px; }
+.entry select { width: auto; max-width: 100%; margin-left: -4px; padding: 0 4px 0 0; }
+.entry option { background: var(--card); }
+:is(.entry, .words) :is(input, textarea):focus-visible { outline: none; }
+.entry input:disabled { color: var(--soft); }
+.entry .text { flex-shrink: 0; color: var(--soft); font-size: 14px; }
+#letter > .words { flex: 1 0 140px; margin: 0; display: flex; }
+.words textarea { height: auto; padding: 16px 24px; border: 0; border-radius: 0; background: none; font-size: 15px; line-height: 1.55; }
+#letter-files { max-height: 126px; margin: 0 24px 12px; display: flex; flex-wrap: wrap; gap: 8px; overflow: auto; }
+#letter .use { display: flex; align-items: center; }
+#letter .use b { color: var(--text); }
+#letter-quote { margin: 0 24px 12px; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 400; color: var(--soft); cursor: pointer; }
+#letter-problem { margin: 0 24px 12px; font-size: 14px; overflow-wrap: anywhere; }
+.ends { padding: 12px 20px 16px 24px; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
+#letter-send { height: 40px; min-width: 96px; padding: 0 24px; border-radius: 20px; }
+
 #google { width: 520px; }
 .connecting #add { visibility: hidden; }
 .connecting #add::backdrop { background: none; }
 #google ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
 #google li { padding-left: 6px; }
 
+@media (max-width: 1400px) {
+  #mail-tabs button { padding: 0 10px; gap: 8px; }
+}
+/* The accounts at the side still have their names here, so there is less room than below. */
+@media (min-width: 1001px) and (max-width: 1080px) {
+  #mail-tabs svg { display: none; }
+}
 @media (max-width: 1000px) {
   /* Only the pictures of the accounts, like Gmail's narrow menu. Their names are still read out. */
   #mail { grid-template-columns: 68px minmax(0, 1fr); }
+  #write { align-self: center; width: 48px; height: 48px; margin: 2px 0 0; padding: 0; justify-content: center; }
+  #write span { position: absolute; clip-path: inset(50%); }
   #mail-filter { padding-right: 0; align-items: center; }
   #mail-filter label { padding: 0 14px; border-radius: 18px; }
   #mail-filter :is(span, small) { position: absolute; clip-path: inset(50%); }
   #emails b { flex-basis: 140px; }
-  #mail-tabs button { padding: 0 12px; gap: 9px; }
 }
 @media (max-width: 800px) {
-  #mail-tabs button { flex: 1 1 auto; }
+  #mail-tabs button { padding: 0 6px; gap: 5px; font-size: 13px; }
   #mail-tabs svg { display: none; }
   #email-open > :not(.tools) { margin: 0 16px 10px 16px; }
   #email-open > .sender { margin-left: 16px; }

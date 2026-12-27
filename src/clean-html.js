@@ -156,4 +156,24 @@ function textToHtml(text) {
   }).join('');
 }
 
-module.exports = { cleanHtml, textToHtml };
+// The other names that HTML has for signs: from 160 to 255, and a few that programs often use.
+const SIGNS = new Map([
+  ...`nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot
+    cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml
+    Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig
+    agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute
+    ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml`.split(/\s+/).map((name, i) => [name, String.fromCharCode(160 + i)]),
+  ['ndash', '–'], ['mdash', '—'], ['lsquo', '‘'], ['rsquo', '’'], ['sbquo', '‚'], ['ldquo', '“'], ['rdquo', '”'], ['bdquo', '„'], ['hellip', '…'],
+  ['bull', '•'], ['euro', '€'], ['trade', '™'], ['zwnj', '\u200c'], ['zwj', '\u200d'], ['lrm', ''], ['rlm', ''], ['ensp', ' '], ['emsp', ' '], ['thinsp', ' '],
+]);
+const NEW_LINE = /<(?:br|hr|li|p|\/(?:address|article|aside|blockquote|caption|center|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|main|ol|p|pre|section|summary|table|tr|ul))\b[^>]*>/g;
+
+// The words of an email with a design, to quote them in an answer.
+function htmlToText(source) {
+  const words = cleanHtml(source).html.replace(/<style>[^<]*<\/style>/g, '').replace(/\s+/g, ' ')
+    .replace(NEW_LINE, '\n').replace(/<\/t[dh]>/g, ' ').replace(/<[^>]*>/g, '')
+    .replace(/&([a-z]+\d*);/gi, (all, name) => SIGNS.get(name) ?? all);
+  return plain(words).replace(/\u00a0/g, ' ').split('\n').map((line) => line.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+module.exports = { cleanHtml, htmlToText, textToHtml };

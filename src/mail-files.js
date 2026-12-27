@@ -20,6 +20,11 @@ function safeName(name) {
 }
 
 const extensionOf = (name) => path.extname(safeName(name));
+// The end of the name is on its own, so that it is always seen.
+function nameParts(name) {
+  const end = extensionOf(name).length;
+  return { name: name.slice(0, name.length - end), end: name.slice(name.length - end) };
+}
 const canOpen = (name) => CAN_OPEN.has(extensionOf(name).slice(1).toLowerCase());
 
 async function holds(file, bytes) {
@@ -99,4 +104,4 @@ class MailFiles {
   }
 }
 
-module.exports = { MailFiles, canOpen, extensionOf, nameOf, safeName };
+module.exports = { MailFiles, canOpen, nameOf, nameParts, safeName };

@@ -5,7 +5,8 @@
 - Gmail: the emails of up to five Gmail accounts in one list, newest first, behind the new Mail button. Add an account in Settings, Accounts
 - Home has a new look: a column for each account with its newest messages, and one for Mail with the unread emails
 - The top bar has a new look: the accounts are in the middle, and blur, settings and lock are together at the right
-- Mail is laid out like Gmail and has its tabs: Primary, Promotions, Social, Updates and Forums. Only emails in Primary count as unread on Home and show a notification
+- Mail is laid out like Gmail and has its tabs: Primary, Promotions, Social, Updates and Forums. A tab before them, All mails, shows everything in the inbox. Only emails in Primary count as unread on Home and show a notification
+- Write emails, reply to one person or to all, and attach files. The email you are writing stays while Hushpane is locked
 - You sign in on Google's page in your own browser. The key for each account is encrypted by Windows, and removing the account ends the access at Google
 - The blur, the lock and hidden notifications also cover your emails. Pictures stay hidden until you ask for them, so senders cannot see that you opened an email
 - Files in an email open with one click in their Windows program. They are saved in your Downloads folder, or in another one that you choose in Settings, General

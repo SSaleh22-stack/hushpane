@@ -1,17 +1,23 @@
 'use strict';
-// All Gmail accounts together: one list, the open email, and connecting or removing an
-// account. Everything is in memory only, except the key of each account (see mail-keys.js)
-// and the files that the user opens or saves (see mail-files.js).
+// All Gmail accounts together: one list, the open email, the one that the user writes (see
+// writer.js), and connecting or removing an account. Everything is in memory only, except the
+// key of each account (see mail-keys.js) and the files that the user opens or saves (see
+// mail-files.js).
 
 const path = require('node:path');
 const { Gmail, TABS } = require('./gmail');
 const { SignIn } = require('./google');
 const { Mailbox } = require('./mailbox');
+const { htmlToText } = require('./clean-html');
 const { contentOf, pageOf, readEmail } = require('./email');
 const { sizeText } = require('./files');
-const { canOpen, extensionOf, nameOf } = require('./mail-files');
+const { answerSubject, answerTo, headOf, showAddresses } = require('./letter');
+const { canOpen, nameOf, nameParts } = require('./mail-files');
+const { Writer } = require('./writer');
 
+const PRIMARY = 'primary'; // the tab in front at first, as in Gmail
 const ON_HOME = 30; // emails of each account at most
+const MOST_QUOTE = 100_000; // characters of the answered email below an answer
 
 const NOT_OPENED = {
   gone: 'This email is not there any more.',
@@ -22,11 +28,20 @@ const NOT_ADDED = {
   signin: 'Google does not allow this account to use Hushpane.',
 };
 
-// The end of the name is on its own, so that it is always seen.
-function fileView({ name, size, here, loading, saved }) {
-  const end = extensionOf(name).length;
+// The answered email as text, for below the answer.
+function quoteOf({ content, email, head }) {
+  const at = new Date(email.at);
+  const day = at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const text = content.texts.map(({ kind, source }) => (kind === 'html' ? htmlToText(source) : source.trim())).join('\n\n');
   return {
-    name: name.slice(0, name.length - end), end: name.slice(name.length - end), size: size ? sizeText(size) : '',
+    intro: `On ${day} at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}, ${head.from ? showAddresses([head.from]) : email.from} wrote:`,
+    text: text.length > MOST_QUOTE ? `${text.slice(0, MOST_QUOTE)}…` : text,
+  };
+}
+
+function fileView({ name, size, here, loading, saved }) {
+  return {
+    ...nameParts(name), size: size ? sizeText(size) : '',
     here, opens: canOpen(name), loading, saved: saved && nameOf(path.dirname(saved)), // the folder where it is
   };
 }
@@ -44,20 +59,22 @@ class Mail {
   #open = null; // the email beside the list
   #turn = 0; // counts opened emails: only the last one is shown
   #marking = null; // { marked, total, stopped }
+  #writer;
 
   filter = null; // the only account in the list, or nothing for all of them
-  tab = TABS[0]; // the one in front
+  tab = PRIMARY; // the one in front
 
   // google: { client, addresses, fetch }. client: nothing, if this copy has no app ID.
   // files: puts the files of an email on this PC (see mail-files.js).
-  // arrived: gets the account's id and its new emails.
-  constructor({ google, keys, openBrowser, files, changed, arrived }) {
+  // arrived: gets the account's id and its new emails. notSent: gets the account's id.
+  constructor({ google, keys, openBrowser, files, changed, arrived, notSent = () => {} }) {
     this.#google = google;
     this.#keys = keys;
     this.#openBrowser = openBrowser;
     this.#files = files;
     this.#changed = changed;
     this.#arrived = arrived;
+    this.#writer = new Writer({ boxOf: (id) => this.#boxes.get(id), changed, failed: notSent });
   }
 
   get possible() { return Boolean(this.#google.client); }
@@ -139,7 +156,7 @@ class Mail {
       throw error;
     }
     this.#started = true;
-    this.tab = TABS[0]; // the others of this account are not loaded yet
+    this.tab = PRIMARY; // the others of this account are not loaded yet
     this.#add(id, { email, key, access }).check();
   }
 
@@ -165,6 +182,7 @@ class Mail {
     this.#boxes.delete(id);
     if (this.filter === id) this.filter = null;
     if (this.#open?.account === id) this.closeEmail();
+    this.#writer.forget(id, [...this.#boxes.keys()]);
     this.#changed();
   }
 
@@ -172,13 +190,14 @@ class Mail {
   async clear() {
     this.cancelConnect();
     this.stopMarking();
+    this.#writer.clear();
     this.#started = false;
     const ids = this.#keys.ids;
     const saved = this.possible ? await Promise.all(ids.map((id) => this.#boxes.get(id)?.gmail.key ?? this.#keys.read(id).then((one) => one?.key))) : [];
     this.#keys.clear();
     for (const id of [...this.#boxes.keys()]) this.#forget(id);
     this.filter = null;
-    this.tab = TABS[0];
+    this.tab = PRIMARY;
     for (const key of saved.filter(Boolean)) new Gmail({ google: this.#google, key }).revoke().catch(() => {});
   }
 
@@ -189,17 +208,22 @@ class Mail {
     const found = box?.find(id);
     if (!found) return;
     const turn = this.#turn += 1;
-    const open = { account, id, email: { ...found }, status: 'loading', content: null, files: [], far: false, showFar: false };
+    const open = { account, id, email: { ...found }, status: 'loading', content: null, head: null, others: false, files: [], far: false, showFar: false };
     this.#open = open;
-    // So the list behind it, for the way back, is the one with this email.
+    this.#writer.hide();
+    // So the list behind it, for the way back, is one with this email.
     if (this.filter !== account) this.filter = null;
-    this.openTab(found.tab);
+    const isInFront = this.view.emails.some((one) => one.account === account && one.email === id);
+    this.openTab(isInFront ? this.tab : found.tab);
     this.#changed();
     try {
-      const content = await readEmail(await box.gmail.parts(id), (part) => box.gmail.content(id, part));
+      const payload = await box.gmail.parts(id);
+      const content = await readEmail(payload, (part) => box.gmail.content(id, part));
       if (turn !== this.#turn) return;
       const { far } = pageOf(content);
-      Object.assign(open, { content, files: content.files.map((file) => ({ ...file, loading: false, saved: '' })), far, status: 'shown' });
+      const head = headOf(payload);
+      const [one, all] = [false, true].map((others) => answerTo(head, box.email, others));
+      Object.assign(open, { content, head, others: all.to.length + all.cc.length > one.to.length, files: content.files.map((file) => ({ ...file, loading: false, saved: '' })), far, status: 'shown' });
       if (box.find(id)?.unread) box.mark([id], false, found.tab).catch(() => {}); // the list then shows it as unread again
     } catch (error) {
       if (turn !== this.#turn) return;
@@ -272,6 +296,27 @@ class Mail {
     return open.page;
   }
 
+  // --- Writing ---------------------------------------------------------------------------
+
+  // kind: 'new', or 'reply' or 'all' for an answer to the open email. discard: the user does not
+  // want the other email any more. Returns { unsent } if there is one, or { error }.
+  write(kind, discard) {
+    if (kind === 'new') {
+      const ids = [...this.#boxes.keys()];
+      const account = this.filter ?? ids.find((id) => this.stateOf(id).state === 'ready') ?? ids[0];
+      return account ? this.#writer.begin({ kind, account }, discard) : {};
+    }
+    const open = this.#open;
+    if (open?.status !== 'shown' || !['reply', 'all'].includes(kind)) return {};
+    const { account, head, email } = open;
+    const { to, cc } = answerTo(head, this.#boxes.get(account).email, kind === 'all');
+    const fields = { to: showAddresses(to), cc: showAddresses(cc), subject: answerSubject(head.subject) };
+    return this.#writer.begin({ kind, account, fields, quote: quoteOf(open), before: head.before, thread: email.thread }, discard);
+  }
+
+  // The email that is being written (see writer.js).
+  get letter() { return this.#writer; }
+
   // --- The list -------------------------------------------------------------------------
 
   #chosen(filter = this.filter) { return [...this.#boxes].filter(([id, box]) => box && (!filter || id === filter)); }
@@ -279,6 +324,7 @@ class Mail {
   showOlder() { return Promise.all(this.#chosen().map(([, box]) => box.showMore(this.tab))); }
 
   choose(id) {
+    this.#writer.hide();
     this.filter = this.#boxes.has(id) ? id : null;
     this.openTab(this.tab);
   }
@@ -313,7 +359,7 @@ class Mail {
   // For the "Mark as read" window on Home, where Mail is one place like a chat account. It
   // is about Primary, like the number there.
   get place() {
-    return { wake: async () => {}, markAll: (told) => this.markAll({ filter: null, tab: TABS[0], told }), stopReading: () => this.stopMarking() };
+    return { wake: async () => {}, markAll: (told) => this.markAll({ filter: null, tab: PRIMARY, told }), stopReading: () => this.stopMarking() };
   }
 
   // --- For the window ---------------------------------------------------------------------
@@ -329,7 +375,7 @@ class Mail {
 
   // For Home: the newest unread emails in Primary of every account.
   get news() {
-    return [...this.#boxes].filter(([, box]) => box?.state === 'ready').flatMap(([account, box]) => box.tab('primary').emails.filter(({ unread }) => unread).slice(0, ON_HOME)
+    return [...this.#boxes].filter(([, box]) => box?.state === 'ready').flatMap(([account, box]) => box.tab(PRIMARY).emails.filter(({ unread }) => unread).slice(0, ON_HOME)
       .map(({ id, from, subject, at }) => ({ id: `${account} ${id}`, account, from, text: subject || 'No subject', at, email: id })))
       .sort((a, b) => b.at - a.at);
   }
@@ -352,16 +398,17 @@ class Mail {
     const open = this.#open;
     return {
       filter: this.filter, tab: this.tab,
-      // A tab without emails is left out: it can be one that is turned off in Gmail.
-      tabs: tabs.filter(({ name, used }) => used || name === TABS[0] || name === this.tab).map(({ name, unread: count, many }) => ({ id: name, unread: count, many })),
+      // A tab of Gmail without emails is left out: it can be one that is turned off there.
+      tabs: tabs.filter(({ name, used }) => used || ['all', PRIMARY, this.tab].includes(name)).map(({ name, unread: count, many }) => ({ id: name, unread: count, many })),
       emails: emails.sort((a, b) => b.at - a.at),
       loading: boxes.some(([, box], i) => !parts[i].loaded && !box.problem && box.state !== 'signin'),
       older: from ? (parts.some((part) => part.from === from && part.canShowMore) ? 'more' : 'end') : 'none',
       unread,
       marking: Boolean(this.#marking),
+      letter: this.#writer.view, sent: this.#writer.justSent,
       open: open && {
-        account: open.account, email: open.id, from: open.email.from, address: open.email.address, subject: open.email.subject, at: open.email.at,
-        unread: this.#boxes.get(open.account)?.find(open.id)?.unread ?? false,
+        account: open.account, email: open.id, tab: open.email.tab, from: open.email.from, address: open.email.address, subject: open.email.subject, at: open.email.at,
+        unread: this.#boxes.get(open.account)?.find(open.id)?.unread ?? false, others: open.others,
         status: open.status, problem: open.problem ?? '', files: open.files.map(fileView), pictures: open.far ? (open.showFar ? 'shown' : 'hidden') : 'none',
       },
     };

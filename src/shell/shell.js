@@ -1,12 +1,12 @@
 'use strict';
 // The bar, the lock screens and Home. Settings are in settings.js, sending to several chats
 // is in send.js, files from Windows are in share.js, marking chats as read is in read.js,
-// emails are in mail.js, and start.js begins when all of them are there.
+// emails are in mail.js, writing one is in letter.js, and start.js begins when all of them are there.
 
 const app = window.lockApp;
 const $ = (id) => document.getElementById(id);
 const PANELS = ['setup', 'locked', 'home', 'mail', 'send', 'share', 'settings', 'changing', 'failed'];
-const DIALOGS = ['reset', 'add', 'remove', 'confirm', 'read', 'mark-mail'];
+const DIALOGS = ['reset', 'add', 'remove', 'confirm', 'read', 'mark-mail', 'drop-letter'];
 const lockedForm = $('locked').querySelector('form');
 let shown = null;
 let waiting = false;

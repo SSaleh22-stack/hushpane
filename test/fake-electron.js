@@ -97,7 +97,16 @@ const programs = []; // files that were opened in their program
 const links = new Map(); // shortcuts in Windows, by their file
 const schemes = [];
 // What the user chooses in the windows of Windows itself.
-const dialog = withRest({ asked: [], folder: '', showOpenDialog: async (_window, options) => { dialog.asked.push(options); return { canceled: !dialog.folder, filePaths: dialog.folder ? [dialog.folder] : [] }; } });
+const dialog = withRest({
+  asked: [], folder: '', files: null, meanwhile: null, said: [], answer: 0,
+  showOpenDialog: async (_window, options) => {
+    dialog.asked.push(options);
+    dialog.meanwhile?.();
+    const filePaths = dialog.files ?? (dialog.folder ? [dialog.folder] : []);
+    return { canceled: !filePaths.length, filePaths };
+  },
+  showMessageBoxSync: (_window, options) => { dialog.said.push(options); return dialog.answer; },
+});
 const theme = events({ shouldUseDarkColors: false });
 
 const electron = {

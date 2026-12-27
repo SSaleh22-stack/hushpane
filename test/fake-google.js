@@ -9,6 +9,31 @@ const { listen } = require('../src/google');
 const SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 const b64 = (text) => Buffer.from(text).toString('base64url');
 
+// Takes an email apart by the rules for emails (RFC 5322, 2045, 2047 and 2231), without the code
+// of the app: { headers, type, text, name, bytes, parts }.
+const words = (value) => value.replace(/\?=\s+=\?/g, '?==?').replace(/=\?UTF-8\?B\?([A-Za-z0-9+/=]*)\?=/g, (_, code) => `\0${code}\0`)
+  .replace(/(?:\0[^\0]*\0)+/g, (all) => all.split('\0').filter(Boolean).map((code) => Buffer.from(code, 'base64').toString()).join(''));
+function takeApart(source) {
+  const at = source.indexOf('\r\n\r\n');
+  const head = source.slice(0, at);
+  const content = source.slice(at + 4);
+  if (/[^\r]\n|\r[^\n]/.test(head) || head.split('\r\n').some((line) => line.length > 998 || !/^[\x20-\x7e]*$/.test(line))) throw new Error('Not a good head');
+  const headers = {};
+  for (const line of head.replace(/\r\n[ \t]+/g, ' ').split('\r\n')) {
+    const [, name, value] = /^([\w-]+): ?(.*)$/.exec(line);
+    if (headers[name.toLowerCase()] !== undefined) throw new Error(`Twice: ${name}`);
+    headers[name.toLowerCase()] = value;
+  }
+  const type = headers['content-type'];
+  const border = /boundary="?([^";]+)/.exec(type)?.[1];
+  const long = [...(headers['content-disposition'] ?? '').matchAll(/filename\*\d+\*=(?:UTF-8'')?([^;]*)/g)].map(([, piece]) => piece.trim()).join('');
+  const name = long ? decodeURIComponent(long) : /filename="([^"]*)"/.exec(headers['content-disposition'] ?? '')?.[1];
+  const own = { headers, type: type.split(';')[0], name };
+  if (border) return { ...own, parts: `\r\n${content}`.split(`\r\n--${border}`).slice(1, -1).map((one) => takeApart(one.slice(2))) };
+  const bytes = headers['content-transfer-encoding'] === 'base64' ? Buffer.from(content, 'base64') : Buffer.from(content);
+  return { ...own, bytes, text: bytes.toString() };
+}
+
 class FakeGoogle {
   accounts = new Map(); // by address: { emails, history, moment }
   keys = new Map(); // refresh key -> address
@@ -17,10 +42,12 @@ class FakeGoogle {
   asked = []; // every question to Gmail: { method, path, query, body }
   auth = null; // the last sign-in page that was opened, as a URL
   scope = SCOPE; // what the user allows
-  trouble = null; // (path) => { status, body }, to answer with a problem
+  trouble = null; // (path) => { status, body } or { cut }, to answer with a problem or not at all
   hold = null; // (path) => a promise to wait for before answering
   late = null; // the id of an email that is not in the list of its tab yet
   seconds = 3600; // how long an access token is good for
+  sent = []; // the emails that were sent: { address, thread, letter }
+  names = new Map(); // by address: the name of the sender in Gmail
   #server = null;
 
   async start() {
@@ -38,7 +65,7 @@ class FakeGoogle {
     return new Promise((resolve) => { this.#server.close(resolve); });
   }
 
-  get addresses() { return { signIn: `${this.address}/auth`, token: `${this.address}/token`, revoke: `${this.address}/revoke`, mail: `${this.address}/gmail` }; }
+  get addresses() { return { signIn: `${this.address}/auth`, token: `${this.address}/token`, revoke: `${this.address}/revoke`, mail: `${this.address}/gmail`, upload: `${this.address}/upload/gmail` }; }
 
   // --- What the tests do ---------------------------------------------------------------
 
@@ -95,14 +122,18 @@ class FakeGoogle {
 
   async #answer(request, response) {
     const url = new URL(request.url, this.address);
-    let body = '';
-    for await (const part of request) body += part;
+    const pieces = [];
+    for await (const part of request) pieces.push(part);
+    const bytes = Buffer.concat(pieces);
+    const upload = url.pathname.startsWith('/upload/gmail/');
+    const body = upload ? '' : bytes.toString();
     const send = (status, answer) => {
       response.writeHead(status, { 'Content-Type': 'application/json' });
       response.end(answer === undefined ? '' : JSON.stringify(answer));
     };
     const trouble = this.trouble?.(url.pathname);
     await this.hold?.(url.pathname);
+    if (trouble?.cut) return request.socket.destroy(); // the connection is lost before the answer
     if (trouble) return send(trouble.status, trouble.body ?? {});
     if (url.pathname === '/token') return this.#token(new URLSearchParams(body), send);
     if (url.pathname === '/revoke') {
@@ -112,9 +143,10 @@ class FakeGoogle {
       for (const [token, owner] of this.tokens) if (owner === address) this.tokens.delete(token);
       return send(address ? 200 : 400, {});
     }
-    if (!url.pathname.startsWith('/gmail/')) return send(404, {});
+    if (!upload && !url.pathname.startsWith('/gmail/')) return send(404, {});
     const account = this.accounts.get(this.tokens.get(request.headers.authorization?.replace('Bearer ', '')));
     if (!account) return send(401, { error: { code: 401, status: 'UNAUTHENTICATED' } });
+    if (upload) return this.#take(account, url, request.headers['content-type'], bytes.toString('latin1'), send);
     const path = url.pathname.slice('/gmail/'.length);
     this.asked.push({ method: request.method, path, query: url.searchParams, body: body && JSON.parse(body) });
     return this.#gmail(account, request.method, path, url.searchParams, body && JSON.parse(body), send);
@@ -138,8 +170,21 @@ class FakeGoogle {
     return send(200, { ...answer, refresh_token: this.key(code.address) });
   }
 
+  // An email to send: what it belongs to, and then the email itself.
+  #take(account, url, type, body, send) {
+    if (url.pathname !== '/upload/gmail/messages/send' || url.searchParams.get('uploadType') !== 'multipart') return send(404, {});
+    const [about, letter] = takeApart(`Content-Type: ${type}\r\n\r\n${body}`).parts;
+    const { threadId = '' } = JSON.parse(about.text);
+    if (!about.type.startsWith('application/json') || letter.type !== 'message/rfc822') return send(400, {});
+    if (threadId && !account.emails.some((email) => email.threadId === threadId)) return send(404, { error: { code: 404 } });
+    const address = [...this.accounts].find(([, one]) => one === account)[0];
+    this.sent.push({ address, thread: threadId, letter: takeApart(letter.bytes.toString('latin1')) });
+    return send(200, { id: `s${this.sent.length}`, threadId: threadId || 'new', labelIds: ['SENT'] });
+  }
+
   #gmail(account, method, path, query, body, send) {
     const address = [...this.accounts].find(([, one]) => one === account)[0];
+    if (path === 'settings/sendAs') return send(200, { sendAs: [{ sendAsEmail: 'other@example.com', displayName: 'Other' }, { sendAsEmail: address, displayName: this.names.get(address) ?? '', isPrimary: true, isDefault: true }] });
     const newest = [...account.emails].sort((a, b) => b.internalDate - a.internalDate);
     if (path === 'profile') return send(200, { emailAddress: address, historyId: String(account.moment) });
     if (path === 'history') {
@@ -176,4 +221,4 @@ class FakeGoogle {
   }
 }
 
-module.exports = { FakeGoogle, SCOPE, b64 };
+module.exports = { FakeGoogle, SCOPE, b64, takeApart, words };

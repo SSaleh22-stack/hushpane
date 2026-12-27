@@ -1,12 +1,14 @@
 'use strict';
-// One Gmail account at Google's official Gmail service. It lists, reads and marks. Nothing
-// here can write, send or delete an email.
+// One Gmail account at Google's official Gmail service. It lists, reads, marks and sends.
+// Nothing here can delete an email.
 
+const crypto = require('node:crypto');
 const { refresh, revoke } = require('./google');
 const { cleanLine, readFrom } = require('./email');
 
 const ANSWER_TIME = 30_000;
 const FILE_TIME = 10 * 60_000; // a big file on a slow connection
+const MOST_TO_SEND = 36_700_160; // bytes of one email with its files, Google's own limit
 const AT_ONCE = 6; // questions at the same time
 const MOST_IN_LIST = 500; // Google's own limits
 const MOST_TO_MARK = 1000;
@@ -16,13 +18,14 @@ const MAX_START = 200; // of the text of an email in the list
 // "Primary". Primary itself has none that is always there: it is the rest of the inbox.
 const LABELS = { promotions: 'CATEGORY_PROMOTIONS', social: 'CATEGORY_SOCIAL', updates: 'CATEGORY_UPDATES', forums: 'CATEGORY_FORUMS' };
 const OTHERS = Object.keys(LABELS);
-const TABS = ['primary', ...OTHERS];
+const SORTED = ['primary', ...OTHERS];
+const TABS = ['all', ...SORTED]; // "all" is of this app: the whole inbox in one list
 const labelsOf = (tab) => (LABELS[tab] ? ['INBOX', LABELS[tab]] : ['INBOX']);
 
 // kind: 'signin' (the user has to sign in again), 'off' (Gmail is not turned on in the
-// Google project), 'wait' (asked too much), 'gone' (not there any more), 'away' (no answer)
-// or 'failed'.
-const problem = (kind, message = kind) => Object.assign(new Error(message), { kind });
+// Google project), 'wait' (asked too much), 'gone' (not there any more), 'away' (no answer),
+// 'failed', or for sending also 'big' and 'unsure' (it may have been sent).
+const problem = (kind, message = kind, status = 0) => Object.assign(new Error(message), { kind, status });
 
 function kindOf(status, text) {
   if (status === 401 || /insufficientPermissions|SCOPE_INSUFFICIENT/.test(text)) return 'signin';
@@ -70,16 +73,18 @@ class Gmail {
     return this.#renewing;
   }
 
-  async #ask(path, { query = {}, body, time = ANSWER_TIME, again = true } = {}) {
+  // body: an object. upload: { type, bytes }, for the other address of Google that takes big ones.
+  async #ask(path, { query = {}, body, upload, time = ANSWER_TIME, again = true } = {}) {
     if (Date.now() >= this.#access.until) await this.#renew();
     const { token } = this.#access;
     const words = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value].flat().map((one) => [name, String(one)])));
+    const { type, bytes } = upload ?? (body ? { type: 'application/json', bytes: JSON.stringify(body) } : {});
     let response;
     let text;
     try {
-      response = await this.#google.fetch(`${this.#google.addresses.mail}/${path}?${words}`, {
-        method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
-        ...(body && { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.timeout(time),
+      response = await this.#google.fetch(`${this.#google.addresses[upload ? 'upload' : 'mail']}/${path}?${words}`, {
+        method: type ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(type && { 'Content-Type': type }) },
+        ...(type && { body: bytes }), redirect: 'error', signal: AbortSignal.timeout(time),
       });
       text = await response.text();
     } catch (error) {
@@ -87,9 +92,9 @@ class Gmail {
     }
     if (response.status === 401 && again) {
       if (token === this.#access.token) this.#access = { token: '', until: 0 };
-      return this.#ask(path, { query, body, time, again: false });
+      return this.#ask(path, { query, body, upload, time, again: false });
     }
-    if (!response.ok) throw problem(kindOf(response.status, text), `Gmail: ${response.status}`);
+    if (!response.ok) throw problem(kindOf(response.status, text), `Gmail: ${response.status}`, response.status);
     try { return text ? JSON.parse(text) : {}; } catch { throw problem('failed', 'Gmail: no answer that can be read'); }
   }
 
@@ -115,12 +120,12 @@ class Gmail {
     return { ids: messages.map(({ id }) => id), next: nextPageToken };
   }
 
-  // The newest emails of the inbox by tab: { primary: { ids, more }, promotions: … }, each
-  // newest first. more: there are older ones. It looks further back until Primary has
-  // enough. As far as the list of the inbox goes back, the other tabs are known as well,
-  // because every email in them is also in the inbox.
+  // The newest emails of the inbox by tab: { all: { ids, more }, primary: … }, each newest
+  // first. more: there are older ones. It looks further back until Primary has enough. As
+  // far as the list of the inbox goes back, the other tabs are known as well, because every
+  // email in them is also in the inbox.
   async #sort(labels, enough) {
-    const lists = new Map(TABS.map((tab) => [tab, { ids: [], next: undefined, more: true }]));
+    const lists = new Map(SORTED.map((tab) => [tab, { ids: [], next: undefined, more: true }]));
     const rest = lists.get('primary');
     const inbox = rest.ids;
     for (let page = 0; page < MOST_PAGES && rest.more && rest.ids.length < enough; page += 1) {
@@ -133,7 +138,7 @@ class Gmail {
       const others = new Set(OTHERS.flatMap((tab) => lists.get(tab).ids));
       rest.ids = inbox.filter((id) => !others.has(id));
     }
-    return Object.fromEntries([...lists].map(([tab, { ids, more }]) => [tab, { ids, more }]));
+    return Object.fromEntries([['all', { ids: inbox, more: rest.more }], ...lists].map(([tab, { ids, more }]) => [tab, { ids, more }]));
   }
   inbox(enough) { return this.#sort([], enough); }
   unread() { return this.#sort(['UNREAD'], Infinity); }
@@ -188,7 +193,33 @@ class Gmail {
     }
   }
 
+  // The name that people see as the sender, as it is set in Gmail. Nothing if there is none.
+  async senderName(email) {
+    const { sendAs = [] } = await this.#ask('settings/sendAs');
+    const own = sendAs.find(({ isPrimary }) => isPrimary) ?? sendAs.find(({ sendAsEmail }) => sendAsEmail?.toLowerCase() === email.toLowerCase());
+    return cleanLine(own?.displayName, 120);
+  }
+
+  // Sends an email (see letter.js). thread: the conversation it belongs to, if there is one.
+  async send(letter, thread = '') {
+    if (letter.length > MOST_TO_SEND) throw problem('big');
+    const border = `hushpane_${crypto.randomBytes(18).toString('hex')}`;
+    const bytes = Buffer.concat([
+      Buffer.from(`--${border}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(thread ? { threadId: thread } : {})}\r\n--${border}\r\nContent-Type: message/rfc822\r\n\r\n`),
+      letter, Buffer.from(`\r\n--${border}--\r\n`),
+    ]);
+    try {
+      await this.#ask('messages/send', { query: { uploadType: 'multipart' }, upload: { type: `multipart/related; boundary=${border}`, bytes }, time: FILE_TIME });
+    } catch (error) {
+      // The conversation was deleted in the meantime, so nothing was sent yet.
+      if (error.kind === 'gone' && thread) return this.send(letter);
+      // Only a clear no from Google says that it was not sent.
+      if (error.kind === 'away' || (error.kind === 'failed' && !(error.status >= 400 && error.status < 500))) throw problem('unsure', error.message, error.status);
+      throw error;
+    }
+  }
+
   revoke() { return revoke(this.#google, this.key); }
 }
 
-module.exports = { Gmail, TABS };
+module.exports = { Gmail, OTHERS, TABS };

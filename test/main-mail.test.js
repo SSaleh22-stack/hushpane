@@ -307,6 +307,71 @@ test('a sign-in that is still open ends when the app locks', async () => {
   assert.equal((await state()).mail.accounts.length, 2);
 });
 
+test('writing an email: it stays through a lock, and goes out only from Mail', async () => {
+  const letter = async () => (await state()).mailbox?.letter;
+  const type = async (fields) => call('keep-letter', { ...(await letter()), ...fields });
+  await call('show', 'home');
+  assert.equal(await call('write-mail', 'new', false), undefined);
+  await call('show', 'mail');
+  assert.equal(await letter(), null, 'not from another place');
+  await call('open-email', 'gmail', 'a1');
+  assert.deepEqual(await call('write-mail', 'reply', false), {});
+  assert.deepEqual([(await letter()).to, (await letter()).subject], ['Sara <sara@example.com>', 'Re: Dinner']);
+  await type({ text: 'Private words' });
+
+  const file = path.join(folder, 'Photo.jpg');
+  fs.writeFileSync(file, 'photo');
+  dialog.files = [file];
+  assert.deepEqual(await call('add-letter-files'), {});
+  assert.deepEqual((await letter()).files.map(({ name, end }) => name + end), ['Photo.jpg']);
+  dialog.meanwhile = () => main.quickLock();
+  assert.deepEqual(await call('add-letter-files'), {});
+  Object.assign(dialog, { files: null, meanwhile: null });
+
+  const locked = await state();
+  assert.equal(locked.phase, 'locked');
+  assert.ok(!/Private|Photo|sara@/.test(JSON.stringify(locked)));
+  assert.equal(await call('send-letter'), undefined);
+  assert.equal(google.sent.length, 0);
+  await call('unlock', PASSWORD);
+  assert.equal((await state()).mailbox, null);
+  await call('show', 'mail');
+  assert.deepEqual([(await letter()).text, (await letter()).files.length], ['Private words', 1]);
+  await call('show', 'mail');
+  assert.deepEqual([(await letter()).shown, (await state()).mailbox.open], [false, null], 'the second click leads to the list');
+  await call('show-letter');
+
+  // Google does not take it while the user is somewhere else.
+  google.trouble = (where) => (where.startsWith('/upload/') ? { status: 400 } : null);
+  let answer;
+  google.hold = (where) => (where.startsWith('/upload/') ? new Promise((resolve) => { answer = resolve; }) : null);
+  await call('send-letter');
+  await until(() => answer, 'the email at Google');
+  main.quickLock();
+  const before = notifications.length;
+  answer();
+  await until(() => notifications.length > before, 'the notification');
+  assert.deepEqual([notifications.at(-1).title, notifications.at(-1).body], ['Mail', 'An email was not sent. Open Mail to see why.']);
+  Object.assign(google, { hold: null, trouble: null });
+  notifications.at(-1).emit('click');
+  await call('unlock', PASSWORD);
+  assert.match((await letter()).problem, /did not take/);
+
+  // Closing for good asks first, because the email is only in memory.
+  let closed = true;
+  const close = () => { closed = true; main.win.emit('close', { preventDefault: () => { closed = false; } }); };
+  main.store.settings.keepRunning = false;
+  dialog.answer = 0;
+  close();
+  assert.deepEqual([closed, (await state()).phase, dialog.said.length], [false, 'open', 1]);
+  assert.ok(!/Private|Sara|Dinner/.test(JSON.stringify(dialog.said)));
+  await call('send-letter');
+  await until(() => google.sent.length === 1, 'the email');
+  await until(async () => (await letter()) === null, 'the end');
+  assert.equal((await state()).mailbox.sent, true);
+  assert.deepEqual([google.sent[0].address, google.sent[0].thread, google.sent[0].letter.parts[1].name], ['one@example.com', 'ta1', 'Photo.jpg']);
+});
+
 test('marking as read: from Home it is one place, and on the Mail screen it follows the choice', async () => {
   await call('show', 'mail');
   await call('choose-mail', 'gmail-2');

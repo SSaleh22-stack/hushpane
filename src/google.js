@@ -11,8 +11,10 @@ const ADDRESSES = {
   token: 'https://oauth2.googleapis.com/token',
   revoke: 'https://oauth2.googleapis.com/revoke',
   mail: 'https://gmail.googleapis.com/gmail/v1/users/me',
+  upload: 'https://gmail.googleapis.com/upload/gmail/v1/users/me',
 };
-// Reading, and marking as read. Google has no smaller permission that can mark.
+// Reading, marking as read, and sending. Google has no smaller permission that can mark, and
+// this one can send as well.
 const SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 const SIGN_IN_TIME = 10 * 60_000;
 const ANSWER_TIME = 30_000;

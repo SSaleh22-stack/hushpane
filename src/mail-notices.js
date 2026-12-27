@@ -23,6 +23,9 @@ class MailNotices {
     else for (const email of emails) this.#show(account ? `${email.from} (${account})` : email.from, email.subject || 'No subject', email, about);
   }
 
+  // Without a name, so it can be shown at any time.
+  tellNotSent(id) { this.#show('Mail', 'An email was not sent. Open Mail to see why.', null, { id, hidden: true }); }
+
   #show(title, body, email, about) {
     const notice = new this.#Notification({ title, body });
     const forget = () => this.#live.delete(notice);
