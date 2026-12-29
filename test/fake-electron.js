@@ -62,6 +62,7 @@ class BrowserWindow extends EventEmitter {
   isDestroyed() { return false; }
   isVisible() { return true; }
   isFocused() { return true; }
+  setContentProtection(on) { this.hiddenFromPictures = on; }
 }
 
 const sessions = new Map();

@@ -167,16 +167,16 @@ test('settings are kept with the password, and nonsense in the file is ignored',
   const file = tempFile();
   const store = new PasswordStore(file);
   const normal = {
-    theme: 'auto', keepRunning: false, sendToMenu: true, blur: 'auto', strength: 'normal', awayMinutes: 0, hide: true, quickLock: true, hello: false, hideNames: false, mute: false, sound: 'own', dailyCheck: true,
+    theme: 'auto', keepRunning: false, sendToMenu: true, blur: 'auto', strength: 'normal', awayMinutes: 0, hide: false, quickLock: true, hello: false, hideNames: false, mute: false, sound: 'own', dailyCheck: true,
   };
   assert.deepEqual(store.settings, normal);
   await store.set('sample-pass-1');
   store.saveSetting('hello', true);
-  store.saveSetting('hide', false);
+  store.saveSetting('hide', true);
   store.saveSetting('awayMinutes', 15);
   await store.set('sample-pass-2');
   const reopened = new PasswordStore(file);
-  assert.deepEqual(reopened.settings, { ...normal, hide: false, hello: true, awayMinutes: 15 });
+  assert.deepEqual(reopened.settings, { ...normal, hide: true, hello: true, awayMinutes: 15 });
   assert.equal(await reopened.check('sample-pass-2'), true);
   reopened.data.settings = { theme: 'auto', hide: 'no', hello: 1, awayMinutes: 7, blur: false, strength: 'none', mute: 'yes', sound: '../x', other: true };
   assert.deepEqual(reopened.settings, normal);
@@ -192,6 +192,7 @@ test('after the update from version 1.5 the app stays light until the user chang
   fs.writeFileSync(file, JSON.stringify(old));
   const store = new PasswordStore(file);
   assert.deepEqual([store.settings.theme, store.settings.quickLock], ['light', false]);
+  assert.equal(store.settings.hide, true, 'an update never shows a window that was hidden from screen sharing');
   store.saveSetting('theme', 'dark');
   assert.equal(new PasswordStore(file).settings.theme, 'dark');
   store.clear();

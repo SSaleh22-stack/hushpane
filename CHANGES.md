@@ -17,7 +17,7 @@
 - The blur, the lock and hidden notifications also cover your emails. Pictures stay hidden until you ask for them, so senders cannot see that you opened an email
 - Files in an email open with one click in their Windows program. They are saved in your Downloads folder, or in another one that you choose in Settings, General
 - Mark as read also works for emails: a whole tab, for all accounts or for one, or only one email
-- Settings, Privacy now says how to allow screenshots of Hushpane
+- Screenshots show Hushpane from the start. To hide it from screenshots, Zoom, Teams and recordings, turn that on in Settings, Privacy. If you used an older version, it stays on until you turn it off there
 - The new logo is also in the Start menu, on the taskbar and in the list of installed apps in Windows
 
 ## 1.8.1

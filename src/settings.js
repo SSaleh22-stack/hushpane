@@ -9,7 +9,9 @@ const SETTINGS = {
   blur: ['auto', 'off', 'on'], // auto: while a second screen is connected
   strength: ['normal', 'light', 'strong'], // of the blur
   awayMinutes: [0, 5, 15, 30], // lock after this long without mouse or keyboard; 0 is never
-  hide: [true, false], // from screenshots and screen sharing: Windows cannot tell them apart
+  // From screenshots and screen sharing: Windows cannot tell them apart. Off at first, or
+  // the window seems to disappear when somebody takes a screenshot.
+  hide: [false, true],
   quickLock: [true, false],
   hello: [false, true],
   hideNames: [false, true], // in every notification

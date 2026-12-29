@@ -69,6 +69,16 @@ test('before the password, there is no Gmail', async () => {
   assert.equal(canMail, true);
 });
 
+test('screenshots show the window, until the user hides it from them', async () => {
+  assert.equal(main.win.hiddenFromPictures, false, 'from the start');
+  await call('open-settings');
+  for (const on of [true, false]) {
+    assert.deepEqual(await call('set', 'hide', on), {});
+    assert.equal(main.win.hiddenFromPictures, on);
+  }
+  await call('close-settings');
+});
+
 test('only the page of the app itself may ask for anything', async () => {
   await assert.rejects(handlers.get('shell:connect-mail')({ sender: {}, senderFrame: { url: SHELL } }, '', null), /Not allowed/);
   await assert.rejects(handlers.get('shell:get')({ sender: main.win.webContents, senderFrame: { url: 'https://web.whatsapp.com/' } }), /Not allowed/);

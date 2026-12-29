@@ -267,20 +267,20 @@ run(async () => {
   });
 
   console.log('Settings');
-  await step('screen sharing cannot see the window until this is turned off', async () => {
+  await step('screenshots and screen sharing see the window until it is hidden from them', async () => {
     await press('open-settings');
     await until('settings', async () => (await shown()) === 'settings');
     assert.equal(chat.view.getVisible(), false);
-    assert.equal(await isChecked('hide'), true, 'on from the start');
+    assert.equal(await isChecked('hide'), false, 'off from the start');
     await shot('14-settings');
-    assert.equal(await hiddenFromOthers(), true);
-    await toggle('hide');
-    await until('saved', () => whats.store.settings.hide === false);
     assert.equal(await hiddenFromOthers(), false);
     await toggle('hide');
     await until('saved', () => whats.store.settings.hide === true);
-    await sleep(300);
     assert.equal(await hiddenFromOthers(), true);
+    await toggle('hide');
+    await until('saved', () => whats.store.settings.hide === false);
+    await sleep(300);
+    assert.equal(await hiddenFromOthers(), false);
   });
   await step('quick lock keys follow the setting', async () => {
     assert.equal(globalShortcut.isRegistered(whats.QUICK_LOCK_KEYS), true);
