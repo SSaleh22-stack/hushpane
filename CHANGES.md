@@ -2,23 +2,16 @@
 
 ## 1.9.0
 
-- Gmail: the emails of up to five Gmail accounts in one list, newest first, behind the new Mail button. Add an account in Settings, Accounts
-- Home has a new look: a column for each account with its newest messages, and one for Mail with the unread emails
-- The top bar has a new look: the accounts are in the middle, and blur, settings and lock are together at the right
-- Outlook for work and school accounts: Outlook on the web as a page of its own, with the lock, the blur and a button at the top. Up to five accounts. Add one in Settings, Accounts
-- While you sign in to Outlook, a line at the top shows the address of the page, so you know where you type your password
-- Mail is laid out like Gmail and has its tabs: Primary, Promotions, Social, Updates and Forums. A tab before them, All mails, shows everything in the inbox. Only emails in Primary count as unread on Home and show a notification
+- Gmail: the emails of up to five accounts in one list, with the tabs of Gmail and one for all mails. Only Primary counts as unread and shows notifications. Add an account in Settings, Accounts
 - Write emails, reply to one person or to all, and attach files. The email you are writing stays while Hushpane is locked
-- A bell at the top mutes the sound of notifications. Calls still ring
-- Choose one of eight sounds for new messages and emails in Settings, Notifications
-- Up to five WhatsApp and five Telegram accounts, instead of two
-- An account without notifications now makes no sound either
-- You sign in on Google's page in your own browser. The key for each account is encrypted by Windows, and removing the account ends the access at Google
-- The blur, the lock and hidden notifications also cover your emails. Pictures stay hidden until you ask for them, so senders cannot see that you opened an email
-- Files in an email open with one click in their Windows program. They are saved in your Downloads folder, or in another one that you choose in Settings, General
+- Files in an email open with one click. They are saved in your Downloads folder, or in another one that you choose in Settings, General
+- You sign in to Gmail in your own browser. Removing the account ends the access at Google. The lock and the blur cover emails too, and pictures in them stay hidden until you ask
+- Outlook for work and school accounts: Outlook on the web with the lock and the blur, for up to five accounts. While you sign in, a line at the top shows the address of the page
+- Home and the top bar have a new look, with a column for each account. The new logo is also in the Start menu and on the taskbar
+- A bell at the top mutes the sound of notifications, and Settings, Notifications has eight sounds to choose from. Calls still ring
+- Up to five WhatsApp and five Telegram accounts, instead of two. An account without notifications now makes no sound either
 - Mark as read also works for emails: a whole tab, for all accounts or for one, or only one email
-- Screenshots show Hushpane from the start. To hide it from screenshots, Zoom, Teams and recordings, turn that on in Settings, Privacy. If you used an older version, it stays on until you turn it off there
-- The new logo is also in the Start menu, on the taskbar and in the list of installed apps in Windows
+- Is Hushpane missing from your screenshots? Turn off "Hide from screenshots and screen sharing" in Settings, Privacy. Zoom and Teams can then show it too. In new copies it is off
 
 ## 1.8.1
 
