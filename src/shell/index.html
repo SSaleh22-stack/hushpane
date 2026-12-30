@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:">
   <title>Hushpane</title>
   <link rel="stylesheet" href="shell.css">
 </head>
@@ -125,11 +125,12 @@
             <button type="button" class="tool" id="letter-discard"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5.5h13M8 5.3V3.5h4v1.8M5.2 5.7l.7 10.8h8.2l.7-10.8M8.3 8.5v5M11.7 8.5v5"/></svg><span>Discard</span></button>
           </div>
           <div class="entry" id="letter-from"><label for="letter-account">From</label><select id="letter-account"></select></div>
-          <div class="entry"><label for="letter-to">To</label><span class="private"><input type="text" id="letter-to" maxlength="20000" autocomplete="off" dir="auto"></span><button type="button" class="text" id="letter-more">Cc and Bcc</button></div>
-          <div class="entry" id="letter-cc-line"><label for="letter-cc">Cc</label><span class="private"><input type="text" id="letter-cc" maxlength="20000" autocomplete="off" dir="auto"></span></div>
-          <div class="entry" id="letter-bcc-line"><label for="letter-bcc">Bcc</label><span class="private"><input type="text" id="letter-bcc" maxlength="20000" autocomplete="off" dir="auto" title="The others do not see these people"></span></div>
+          <div class="entry"><label for="letter-to">To</label><span class="private"><input type="text" id="letter-to" class="people-field" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="letter-people" maxlength="20000" autocomplete="off" dir="auto"></span><button type="button" class="text" id="letter-more">Cc and Bcc</button></div>
+          <div class="entry" id="letter-cc-line"><label for="letter-cc">Cc</label><span class="private"><input type="text" id="letter-cc" class="people-field" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="letter-people" maxlength="20000" autocomplete="off" dir="auto"></span></div>
+          <div class="entry" id="letter-bcc-line"><label for="letter-bcc">Bcc</label><span class="private"><input type="text" id="letter-bcc" class="people-field" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="letter-people" maxlength="20000" autocomplete="off" dir="auto" title="The others do not see these people"></span></div>
           <div class="entry"><label for="letter-subject">Subject</label><span class="private"><input type="text" id="letter-subject" maxlength="900" autocomplete="off" dir="auto"></span></div>
-          <div class="words private"><textarea id="letter-text" maxlength="500000" aria-label="Text of the email" dir="auto"></textarea></div>
+          <div class="words private"><div id="letter-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Text of the email" dir="auto"></div></div>
+          <div id="letter-tools" role="toolbar" aria-label="Look of the text"></div>
           <div id="letter-files" role="group" aria-label="Files"></div>
           <label id="letter-quote"><input type="checkbox" id="letter-quoted"> Add the email that you answer below your text</label>
           <p class="warning" id="letter-problem" role="alert" hidden></p>
@@ -490,6 +491,20 @@
     </div>
   </dialog>
 
+  <!-- They open next to what they belong to, in front of everything else. -->
+  <div id="letter-people" popover="manual" role="listbox" aria-label="People"></div>
+  <div class="pop" id="pop-align" popover role="group" aria-label="Align"></div>
+  <div class="pop" id="pop-colors" popover role="group"></div>
+  <div class="pop" id="pop-table" popover role="group" aria-label="Size of the table"><div></div><p aria-live="polite"></p></div>
+  <form class="pop" id="pop-link" popover aria-label="Link" novalidate>
+    <div class="entry"><label for="link-text">Text</label><span class="private"><input type="text" id="link-text" maxlength="2000" autocomplete="off" dir="auto"></span></div>
+    <div class="entry"><label for="link-address">Address</label><span class="private"><input type="text" id="link-address" maxlength="2000" autocomplete="off" dir="ltr" placeholder="example.com"></span></div>
+    <p class="error" id="link-problem" role="alert"></p>
+    <div class="row end"><button type="button" class="outline" id="link-remove">Remove link</button><button type="submit">Apply</button></div>
+  </form>
+
+  <template id="letter-person"><div role="option"><i class="face" aria-hidden="true"></i><span class="private"><b dir="auto"></b><small dir="ltr"></small></span></div></template>
+  <template id="letter-tool"><button type="button"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg></button></template>
   <template id="mail-account"><label><input type="radio" name="mail-account"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5h14v13H3zM3 11.5h4a3 3 0 0 0 6 0h4"/></svg><i class="face" aria-hidden="true"></i><span></span><small></small></label></template>
   <template id="mail-tab"><button type="button" role="tab"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg><span></span><small></small></button></template>
   <template id="mail-note"><div><p><b></b> <span></span></p><button type="button" class="outline"></button></div></template>
@@ -535,6 +550,8 @@
   <script src="share.js"></script>
   <script src="read.js"></script>
   <script src="mail.js"></script>
+  <script src="letter-look.js"></script>
+  <script src="letter-people.js"></script>
   <script src="letter.js"></script>
   <script src="start.js"></script>
 </body>

@@ -14,11 +14,13 @@ const { cleanHtml, htmlToText, textToHtml } = require('../src/clean-html');
 const { addGoogleApp } = require('../scripts/google-app');
 const { cleanLine, pageOf, readEmail, readFrom, rulesFor } = require('../src/email');
 const { SignIn, listen, readClient } = require('../src/google');
-const { answerTo, headOf, readAddresses, showAddresses, writeLetter } = require('../src/letter');
+const { answerTo, headOf, pictureType, pieceAt, readAddresses, showAddresses, writeLetter } = require('../src/letter');
 const { Mail } = require('../src/mail');
 const { MailFiles, canOpen, safeName } = require('../src/mail-files');
 const { MailKeys } = require('../src/mail-keys');
 const { MailNotices } = require('../src/mail-notices');
+const { suggest } = require('../src/people');
+const { forEmail, forWindow } = require('../src/rich');
 const { FakeGoogle, SCOPE, b64, takeApart, words } = require('./fake-google');
 
 const MINUTE = 60_000;
@@ -1136,7 +1138,7 @@ test('an email is written by the rules, in every alphabet and with files', () =>
   const bytes = crypto.randomBytes(5000);
   const letter = takeApart(writeLetter({
     from: { name: 'سالم "S"', address: 'one@example.com' }, to: [{ name: 'Lina \\ "L"', address: 'l@example.com' }, { name: '', address: 'x@example.com' }], bcc: [{ name: 'B', address: 'b@example.com' }],
-    subject: long, text: 'مرحبا <b>\r\n\n  two', quote: { intro: 'On Monday, Sara wrote:', text: 'one\n\n> old' }, before: ['<1@x>', '<2@x>'],
+    subject: long, html: '<div>مرحبا &lt;b&gt;</div><div><br></div><div>&nbsp; <b>two</b></div>', quote: { intro: 'On Monday, Sara wrote:', text: 'one\n\n> old' }, before: ['<1@x>', '<2@x>'],
     files: [{ name: `${long}.pdf`, bytes }, { name: 'a;b="c".txt', bytes: Buffer.from('hi') }, { name: 'empty', bytes: Buffer.alloc(0) }],
   }).toString('latin1'));
   const { headers } = letter;
@@ -1148,7 +1150,7 @@ test('an email is written by the rules, in every alphabet and with files', () =>
   const [body, ...files] = letter.parts;
   assert.deepEqual([letter.type, body.type, ...body.parts.map(({ type }) => type)], ['multipart/mixed', 'multipart/alternative', 'text/plain', 'text/html']);
   assert.equal(body.parts[0].text, 'مرحبا <b>\r\n\r\n  two\r\n\r\nOn Monday, Sara wrote:\r\n> one\r\n>\r\n>> old');
-  assert.ok(body.parts[1].text.includes('<div dir="auto">مرحبا &lt;b&gt;</div><div dir="auto"><br></div><div dir="auto">  two</div>'));
+  assert.ok(body.parts[1].text.includes('<div dir="rtl">مرحبا &lt;b&gt;</div>\n<div><br></div>\n<div dir="ltr">&nbsp; <b>two</b></div>'));
   assert.match(body.parts[1].text, /<blockquote [^>]*><div dir="auto">one<\/div>/);
   assert.deepEqual(files.map(({ name, type }) => [name, type]), [[`${long}.pdf`, 'application/pdf'], ['a;b=_c_.txt', 'text/plain'], ['empty', 'application/octet-stream']]);
   assert.ok(files[0].bytes.equals(bytes));
@@ -1207,10 +1209,10 @@ test('a new email goes out once, from the chosen account and with its name in Gm
   assert.deepEqual(mail.view.letter.files, [{ name: 'خطة', end: '.pdf', size: '4 bytes' }]);
   type({ account: 'no-such' });
   assert.equal(mail.view.letter.account, 'gmail');
-  const sending = send({ account: 'gmail-2', to: 'Rami <rami@example.com>', cc: 'lina@example.com', bcc: 'secret@example.com', subject: 'غداء', text: 'At seven?' });
+  const sending = send({ account: 'gmail-2', to: 'Rami <rami@example.com>', cc: 'lina@example.com', bcc: 'secret@example.com', subject: 'غداء', html: 'At seven?' });
   assert.equal(mail.view.letter.sending, true);
   mail.letter.send(); // a second click
-  type({ text: 'Too late' });
+  type({ html: 'Too late' });
   assert.match(mail.write('new', true).error, /still being sent/);
   await sending;
   assert.equal(google.sent.length, 1);
@@ -1223,7 +1225,7 @@ test('a new email goes out once, from the chosen account and with its name in Gm
   assert.deepEqual([mail.view.letter, mail.view.sent, mail.letter.unsent], [null, true, false]);
 
   mail.write('new', false);
-  await send({ to: 'rami@example.com', text: 'x' });
+  await send({ to: 'rami@example.com', html: 'x' });
   assert.equal(google.sent[1].letter.headers.from, undefined, 'without a name, Google writes the sender');
 });
 
@@ -1239,12 +1241,12 @@ test('an answer belongs to its conversation and goes to the right people', async
   assert.equal(mail.view.open.others, true);
   assert.deepEqual(mail.write('all', false), {});
   const { letter } = mail.view;
-  assert.deepEqual([letter.account, letter.to, letter.cc, letter.subject, letter.text, letter.hasQuote, letter.quoted],
+  assert.deepEqual([letter.account, letter.to, letter.cc, letter.subject, letter.html, letter.hasQuote, letter.quoted],
     ['gmail-2', 'Sara <sara@example.com>, Rami <rami@example.com>', 'lina@example.com', 'Re: Plan', '', true, true]);
   assert.ok(!JSON.stringify(mail.view).includes('seven'), 'the text of an email is never on the page of the app');
   await send();
   assert.match(mail.view.letter.problem, /no text yet/);
-  await send({ account: 'gmail', text: 'Good' });
+  await send({ account: 'gmail', html: 'Good' });
   const [{ address, thread, letter: sent }] = google.sent;
   assert.deepEqual([address, thread, sent.headers['in-reply-to'], sent.headers.references], ['two@example.com', `t${id}`, '<b@x>', '<a@x> <b@x>'], 'always from the account that got it');
   assert.match(sent.parts[0].text, /^Good\r\n\r\nOn 20 December 2026 at \d\d:\d\d, Sara <sara@example\.com> wrote:\r\n> See you at seven$/);
@@ -1255,7 +1257,7 @@ test('an answer belongs to its conversation and goes to the right people', async
   mail.write('reply', false);
   assert.equal(mail.view.letter.subject, 'Re: Hi');
   google.delete('two@example.com', alone);
-  await send({ text: 'Hi', quoted: false });
+  await send({ html: 'Hi', quoted: false });
   assert.deepEqual([google.sent[1].thread, google.sent[1].letter.parts[0].text], ['', 'Hi'], 'its conversation is gone, so it starts one');
 });
 
@@ -1267,28 +1269,28 @@ test('what the user wrote stays until it is sent or discarded', async (t) => {
   mail.letter.hide();
   assert.equal(mail.view.letter, null, 'nothing was written');
   mail.write('new', false);
-  type({ text: 'Dear Rami' });
-  type({ id: -1, text: 'From an older one' });
+  type({ html: 'Dear Rami' });
+  type({ id: -1, html: 'From an older one' });
   await mail.openEmail('gmail', id);
   assert.deepEqual(mail.view.letter, { id: mail.view.letter.id, shown: false, sending: false });
   assert.deepEqual(mail.write('reply', false), { unsent: true });
   assert.deepEqual(mail.letter.discard(false), { unsent: true });
   mail.closeEmail(); // as when the app locks
   mail.letter.show();
-  assert.equal(mail.view.letter.text, 'Dear Rami');
+  assert.equal(mail.view.letter.html, '<div dir="ltr">Dear Rami</div>');
   mail.choose('gmail-2');
   assert.equal(mail.view.letter.shown, false);
   await mail.openEmail('gmail', id);
   assert.deepEqual(mail.write('reply', true), {});
-  assert.deepEqual([mail.view.letter.to, mail.view.letter.text], ['Sara <sara@example.com>', '']);
-  type({ text: 'Yes' });
+  assert.deepEqual([mail.view.letter.to, mail.view.letter.html], ['Sara <sara@example.com>', '']);
+  type({ html: 'Yes' });
   await mail.remove('gmail');
   assert.equal(mail.view.letter, null, 'an answer goes with its account');
   mail.write('new', false);
-  await send({ to: 'rami@example.com', text: 'Bye' });
+  await send({ to: 'rami@example.com', html: 'Bye' });
   assert.equal(google.sent[0].address, 'two@example.com');
   mail.write('new', false);
-  type({ text: 'x' });
+  type({ html: 'x' });
   await mail.clear();
   assert.equal(mail.view.letter, null);
 });
@@ -1297,12 +1299,12 @@ test('what stops an email is explained, and nothing is lost or sent twice', asyn
   const { google, mail, begin, send, notSent, pc } = await setUp(t, { accounts: { gmail: 'one@example.com' } });
   await begin();
   mail.write('new', false);
-  const good = { to: 'rami@example.com', text: 'Hello' };
+  const good = { to: 'rami@example.com', html: 'Hello' };
   const problemOf = async (fields) => { await send(fields); return mail.view.letter?.problem; };
-  assert.match(await problemOf({ text: 'Hello' }), /who gets/);
+  assert.match(await problemOf({ html: 'Hello' }), /who gets/);
   assert.match(await problemOf({ ...good, cc: 'rami' }), /not an email address: rami\./);
   assert.match(await problemOf({ ...good, cc: '', bcc: Array.from({ length: 500 }, (_, i) => `a${i}@example.com`).join() }), /up to 500/);
-  assert.match(await problemOf({ ...good, bcc: '', text: ' ' }), /no text yet/);
+  assert.match(await problemOf({ ...good, bcc: '', html: '<div>&nbsp;<br></div>' }), /no text yet/);
   assert.deepEqual([google.sent.length, notSent.length], [0, 0]);
 
   google.trouble = (where) => (where === '/upload/gmail/messages/send' ? { status: 400 } : null);
@@ -1312,7 +1314,7 @@ test('what stops an email is explained, and nothing is lost or sent twice', asyn
   google.trouble = (where) => (where === '/upload/gmail/messages/send' ? { status: 503 } : null);
   mail.letter.hide();
   assert.match(await problemOf(good), /may have been sent/);
-  assert.deepEqual([mail.view.letter.shown, mail.view.letter.text, notSent], [true, 'Hello', ['gmail', 'gmail', 'gmail']]);
+  assert.deepEqual([mail.view.letter.shown, mail.view.letter.html, notSent], [true, '<div dir="ltr">Hello</div>', ['gmail', 'gmail', 'gmail']]);
   google.trouble = null;
 
   fs.mkdirSync(pc.downloads);
@@ -1340,7 +1342,7 @@ test('without an answer from Google, the app says whether an email can have been
   await begin();
   mail.write('new', false);
   google.trouble = () => ({ cut: true });
-  await send({ to: 'rami@example.com', text: 'Hello' });
+  await send({ to: 'rami@example.com', html: 'Hello' });
   assert.match(mail.view.letter.problem, /nothing was sent/);
   google.trouble = (where) => (where.startsWith('/upload/') ? { cut: true } : null);
   await send();
@@ -1358,9 +1360,153 @@ test('the biggest email that is allowed fits into what Google takes', async (t) 
   const file = path.join(pc.downloads, 'film.mp4');
   fs.writeFileSync(file, crypto.randomBytes(25 * 1024 * 1024));
   assert.deepEqual(mail.letter.addFiles([file]), {});
-  await send({ to: 'rami@example.com', text: 'x'.repeat(100_000) });
+  await send({ to: 'rami@example.com', html: 'x'.repeat(100_000) });
   assert.equal(mail.view.letter, null);
   assert.ok(google.sent[0].letter.parts[1].bytes.equals(fs.readFileSync(file)));
+});
+
+// --- The look of an email that the user writes -------------------------------------------------
+
+test('what the tools make comes out for the email and as plain words', () => {
+  const written = forEmail(`first<div>second <b>bold</b>&nbsp; two</div><div><br></div><div>مرحبا <font color="#ff0000" size="5" face="Georgia">يا</font></div>
+    <ul><li>one</li><li>two<ol><li>a</li><li>b</li></ol></li></ul><blockquote>quoted</blockquote><blockquote style="margin: 0 0 0 40px; border: none; padding: 0px;"><div>in</div></blockquote>
+    <table><tbody><tr><td width="110">A</td><td>B</td></tr></tbody></table><div style="text-align: center; direction: rtl">See <a href="https://example.com/">the page</a>, <a href="https://example.com/x">example.com/x</a></div>`);
+  assert.equal(written.text, 'first\nsecond bold  two\n\nمرحبا يا\n- one\n- two\n  1. a\n  2. b\n> quoted\nin\nA | B\nSee the page <https://example.com/>, example.com/x');
+  for (const part of ['<div dir="ltr">first</div>', '<div dir="rtl">مرحبا <span style="font-size: 18pt; font-family: Georgia, serif; color: #ff0000">يا</span></div>', '<ul dir="ltr"><li>one</li>',
+    '<blockquote dir="ltr" style="margin: 0 0 0 .8ex; border-left: 1px solid #cccccc; padding-left: 1ex">quoted</blockquote>', '<blockquote dir="ltr" style="margin: 0 0 0 40px"><div>in</div></blockquote>',
+    '<td width="110" style="border: 1px solid #a0a0a0; padding: 4px 8px; vertical-align: top">A</td>', '<div dir="rtl" style="text-align: center">See <a href="https://example.com/">the page</a>']) {
+    assert.ok(written.html.includes(part), `${part}\n${written.html}`);
+  }
+  assert.match(forEmail('<blockquote>نعم</blockquote>').html, /dir="rtl" style="margin: 0 \.8ex 0 0; border-right: /);
+  assert.deepEqual([forEmail('').html, forEmail(' \n<div> </div>').text, forWindow('')], ['', '', '']);
+});
+
+test('back in the window, the text is as it was', () => {
+  const html = '<div dir="ltr" style="direction: ltr">a <b>b</b> <i>c</i> <u>d</u> <s>e</s> <sup>f</sup></div><blockquote dir="ltr">q</blockquote><blockquote dir="ltr" style="margin: 0 0 0 40px"><div dir="ltr">in</div></blockquote><div dir="ltr"><img data-picture="2" alt="x" width="40"></div>';
+  assert.equal(forWindow(html.replace('data-picture="2"', 'src="cid:2"')), html);
+  assert.equal(forWindow('<font size="7">x</font>'), '<div dir="ltr"><span style="font-size: 36pt">x</span></div>');
+});
+
+test('what is pasted keeps its look, but nothing else', () => {
+  const bad = `<p onclick="x()" style="color:red;background:url(http://spy.example/y);position:fixed;margin:0in 0in 8pt" class="z" id="letter">Hi<script>alert(1)</script><style>p{color:red}</style><o:p></o:p>
+    <a href="javascript:alert(1)" target="_top">one</a><img src="https://spy.example/x.png" onerror="x()"><img src="cid:a b"><iframe src="https://spy.example"></iframe><svg onload="x()"><b>q</b></svg><form><input value="i"><button>go</button></form>
+    <span style="font-family: x&quot;; background: url(//spy.example); color: expression(alert(1))">two</span></p>`;
+  for (const result of [forWindow(bad), forEmail(bad).html]) {
+    assert.ok(!/script|onclick|onerror|onload|spy\.example|position|class=|id=|<style|<img|iframe|svg|<form|<input|<button|expression|target/.test(result), result);
+    assert.ok(result.includes('color: red') && result.includes('two'));
+  }
+  assert.equal(forWindow('<b style="font-weight:normal"><p><span style="font-size:11pt;background-color:transparent;white-space:pre">Docs</span></p></b>'), '<b style="font-weight: normal"><p dir="ltr"><span style="font-size: 11pt">Docs</span></p></b>');
+  assert.equal(forEmail('<pre>a  b\n\tc</pre>').text, 'a  b\n    c');
+  assert.equal(forEmail('<h2>Title</h2><center>x</center><section><p>y</p></section>').text, 'Title\nx\ny');
+  const start = Date.now();
+  for (const piece of ['<div>', '<b>', '</div>', '<ul><li>', '<table><tr><td>', '<a href="https://example.com">x', '&nbsp;', '<font size=5>']) { forWindow(piece.repeat(50_000)); forEmail(piece.repeat(50_000)); }
+  assert.ok(Date.now() - start < 8000, `${Date.now() - start} ms`);
+});
+
+test('pictures in the text travel with the email, each only once', async (t) => {
+  const { google, mail, begin, send, type, pc } = await setUp(t, { accounts: { gmail: 'one@example.com' } });
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), crypto.randomBytes(300)]);
+  const gif = Buffer.concat([Buffer.from('GIF89a'), crypto.randomBytes(300)]);
+  assert.deepEqual([png, gif, Buffer.from('ffd8ffe0', 'hex'), Buffer.from('RIFF1234WEBPVP8 '), Buffer.from('<svg>'), Buffer.alloc(0)].map(pictureType), ['image/png', 'image/gif', 'image/jpeg', 'image/webp', '', '']);
+  await begin();
+  assert.deepEqual([mail.letter.takePictures([png]), mail.letter.paste('<b>x</b>'), mail.letter.picture('1')], [{}, { html: '' }, ''], 'no email is being written');
+  mail.write('new', false);
+  assert.deepEqual(mail.letter.takePictures([png, png, gif]), { pictures: ['1', '1', '2'], error: '' });
+  assert.match(mail.letter.takePictures([Buffer.from('<svg>')]).error, /Only PNG/);
+  assert.equal(mail.letter.picture('1'), `data:image/png;base64,${png.toString('base64')}`);
+  assert.deepEqual(mail.letter.paste(`<p>Hi <img alt="me" src="data:image/png;base64,${png.toString('base64')}"></p>`), { html: '<p dir="ltr">Hi <img data-picture="1" alt="me"></p>', error: '' });
+  fs.mkdirSync(pc.downloads);
+  const file = path.join(pc.downloads, 'x.gif');
+  fs.writeFileSync(file, gif);
+  assert.deepEqual(await mail.letter.addPictures([file]), { pictures: ['2'], error: '' });
+  assert.match((await mail.letter.addPictures([path.join(pc.downloads, 'none.png')])).error, /none\.png could not be read/);
+
+  // A picture that is not in the text any more takes no room.
+  const big = path.join(pc.downloads, 'big.bin');
+  fs.writeFileSync(big, '');
+  fs.truncateSync(big, 25 * 1024 * 1024 - 100);
+  type({ html: 'no picture' });
+  assert.deepEqual(mail.letter.addFiles([big]), {});
+  await send({ to: 'rami@example.com', html: '<div>Look <img src="cid:1" width="200"><img src="cid:9"><img src="cid:1"></div>' });
+  assert.match(mail.view.letter.problem, /25 MB/);
+  mail.letter.removeFile(0);
+  assert.equal(mail.view.letter.html, '<div dir="ltr">Look <img data-picture="1" width="200"><img data-picture="9"><img data-picture="1"></div>');
+  await send({ html: '<div>Look <img src="cid:1" width="200"><img src="cid:9"><img src="cid:1"></div>' });
+  const { letter } = google.sent[0];
+  const [body, picture, ...more] = letter.parts;
+  assert.deepEqual([letter.type, body.type, picture.type, more.length], ['multipart/related', 'multipart/alternative', 'image/png', 0]);
+  const id = /^<(.+)>$/.exec(picture.headers['content-id'])[1];
+  assert.equal(body.parts[1].text.split(`src="cid:${id}"`).length, 3, 'the one that nobody knows is left out');
+  assert.ok(picture.bytes.equals(png));
+  assert.match(picture.headers['content-disposition'], /^inline/);
+});
+
+test('a text that is too long is not cut off, and says so', async (t) => {
+  const { google, mail, begin, send } = await setUp(t, { accounts: { gmail: 'one@example.com' } });
+  await begin();
+  mail.write('new', false);
+  await send({ to: 'rami@example.com', html: 'x'.repeat(2_000_001) });
+  assert.match(mail.view.letter.problem, /too long/);
+  await send({ html: 'short' });
+  assert.equal(google.sent[0].letter.parts[0].text, 'short');
+});
+
+// --- People ---------------------------------------------------------------------------------
+
+test('suggestions: by the start of a word, and first whom the user writes to', () => {
+  const day = 86_400_000;
+  const use = (name, address, kind = 'sent', days = 1) => ({ name, address, kind, at: NOW - days * day });
+  const uses = [use('Rami Nasser', 'rami@example.com'), use('', 'RAMI@example.com', 'sent', 0), use('Haddad, Lina', 'lina@example.com', 'primary'), use('José Ramírez', 'jr@example.net', 'primary'),
+    use('أحمد السالم', 'ahmad@example.com'), use('Shop', 'no-reply@shop.example', 'primary'), use('Old', 'ramona@example.com', 'sent', 900), use('', 'me@example.com', 'own', 0), use('Broken', 'Unknown sender', 'primary')];
+  const found = (typed, leave) => suggest(uses, typed, leave, NOW).map(({ address }) => address.toLowerCase());
+  assert.deepEqual(found('ra'), ['rami@example.com', 'jr@example.net', 'ramona@example.com']);
+  assert.deepEqual(suggest(uses, 'RAMI', [], NOW)[0], { name: 'Rami Nasser', address: 'rami@example.com' }, 'with the name from the other email');
+  assert.deepEqual(found('ramirez jo'), ['jr@example.net'], 'every word counts, also without its marks');
+  assert.deepEqual([found('احمد'), found('"Haddad, L'), found('shop'), found('me@'), found('n'), found('')], [['ahmad@example.com'], ['lina@example.com'], [], ['me@example.com'], ['rami@example.com'], []]);
+  assert.deepEqual(found('ra', ['Rami@Example.com']), ['jr@example.net', 'ramona@example.com'], 'nobody who is there already');
+  assert.deepEqual(found('addad'), ['lina@example.com'], 'in the middle of a word');
+  assert.deepEqual([found('c'), found('com'), found('example.n'), found('exa').length], [[], [], ['jr@example.net'], 6], 'a company, but not the end that everybody has');
+  assert.equal(suggest(Array.from({ length: 50 }, (_, i) => use('', `a${i}@example.com`)), 'a').length, 6);
+});
+
+test('the piece of a field where the user types', () => {
+  const at = (text, caret = text.length) => { const { start, end, typed } = pieceAt(text, caret); return [`${text.slice(0, start)}[]${text.slice(end)}`, typed]; };
+  assert.deepEqual(at('ra'), ['[]', 'ra']);
+  assert.deepEqual(at('a@example.com, ra'), ['a@example.com, []', 'ra']);
+  assert.deepEqual(at('a@example.com, ra, b@example.com', 17), ['a@example.com, []b@example.com', 'ra']);
+  assert.deepEqual(at('"Haddad, L'), ['[]', '"Haddad, L']);
+  assert.deepEqual(at('a@example.com, '), ['a@example.com, []', '']);
+});
+
+test('people come from the emails that the user sent, a part at a time, and from the inbox', async (t) => {
+  const { google, mail, begin, send } = await setUp(t, { accounts: { gmail: 'one@example.com', 'gmail-2': 'two@example.com' } });
+  const to = (value, more = {}) => ({ headers: Object.entries({ To: value, ...more }).map(([name, one]) => ({ name, value: one })) });
+  for (let i = 0; i < 150; i += 1) google.add('one@example.com', { sent: true, at: NOW - (i + 1) * MINUTE, payload: to(`p${i}@example.com`) });
+  google.add('two@example.com', { sent: true, at: NOW, payload: to('"Haddad,\r\n Lina" <lina@example.com>', { Cc: '=?UTF-8?B?2LPYp9ix2Kk=?= <sara@example.com>', Bcc: 'secret@example.com' }) });
+  google.add('two@example.com', { from: 'Rami <rami@example.com>', subject: 'Plan', at: NOW });
+  await begin();
+  const people = (text, others = '') => mail.suggest(text, text.length, others).people.map((one) => one.text);
+  const look = () => google.asked.filter(({ path: where, query }) => where === 'messages' && query.getAll('labelIds').includes('SENT')).length;
+  assert.equal(look(), 0, 'not before the user writes');
+  mail.write('new', false);
+  await until(() => people('lina').length && people('p99').length, 'the people');
+  assert.deepEqual([people('lina'), people('سار'), people('secret'), people('rami'), people('two@')], [['"Haddad, Lina" <lina@example.com>'], ['سارة <sara@example.com>'], ['secret@example.com'], ['Rami <rami@example.com>'], ['two@example.com']]);
+  assert.deepEqual([people('p120'), look()], [[], 2], 'the older ones come later');
+  assert.deepEqual(people('Rami <rami@example.com>, ram'), []);
+  assert.deepEqual(people('ram', 'x@example.com,rami@example.com'), [], 'in the other fields');
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + MINUTE + 1000 });
+  people('p1');
+  await until(() => people('p120').length, 'the older ones');
+  assert.equal(look(), 3);
+  t.mock.timers.reset();
+
+  await send({ to: 'New One <new.one@example.com>', html: 'Hi' });
+  mail.write('new', false);
+  assert.deepEqual(people('new.o'), ['New One <new.one@example.com>'], 'at once');
+  await mail.remove('gmail-2');
+  assert.deepEqual(people('lina'), [], 'they go with their account');
+  mail.letter.discard(true);
 });
 
 test('the scripts of the window fit together: every name once, and every part of the page is there', () => {

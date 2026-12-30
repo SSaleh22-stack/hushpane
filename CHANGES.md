@@ -1,5 +1,13 @@
 # What is new
 
+## 1.10.0
+
+- Writing an email: while you type in To, Cc or Bcc, Hushpane suggests people from the emails that you sent and got. Choose one with the arrows and Enter, or click
+- Tools for the text of an email: font, size, bold, colours, links, lists, tables, quotes, emoji and more, with the shortcuts of Gmail
+- Put pictures into the text: choose them, paste a screenshot or drop them there
+- What you paste from Word or a web page keeps its look
+- Arabic and English lines each start on their own side, and two buttons change that
+
 ## 1.9.0
 
 - Gmail: the emails of up to five accounts in one list, with the tabs of Gmail and one for all mails. Only Primary counts as unread and shows notifications. Add an account in Settings, Accounts

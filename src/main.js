@@ -856,18 +856,27 @@ function registerIpc() {
   onMail('shell:discard-letter', (sure) => mail.letter.discard(sure === true));
   onMail('shell:remove-letter-file', (number) => mail.letter.removeFile(Number(number)));
   onMail('shell:send-letter', () => { mail.letter.send(); });
-  // Windows shows its own window to choose the files.
-  onMail('shell:add-letter-files', async () => {
+  onMail('shell:suggest-people', (text, caret, others) => mail.suggest(String(text).slice(0, 20_000), Number(caret) || 0, String(others).slice(0, 40_000)));
+  onMail('shell:letter-picture', (id) => mail.letter.picture(String(id)));
+  onMail('shell:paste-letter', (html) => mail.letter.paste(String(html)));
+  onMail('shell:take-letter-pictures', (list) => mail.letter.takePictures([list].flat().filter((bytes) => bytes instanceof Uint8Array).map((bytes) => Buffer.from(bytes))));
+  onMail('shell:show-emoji', () => { if (app.isEmojiPanelSupported()) app.showEmojiPanel(); });
+  // Windows shows its own window to choose the files. add: gets their paths.
+  async function chooseForLetter(options, add) {
     if (choosing) return {};
     const startedAt = lockCount;
     choosing = true;
     try {
-      const { filePaths = [] } = await dialog.showOpenDialog(win, { title: 'Choose files for this email', buttonLabel: 'Attach', properties: ['openFile', 'multiSelections'] });
-      return filePaths.length && lockCount === startedAt ? mail.letter.addFiles(filePaths) : {};
+      const { filePaths = [] } = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], ...options });
+      return filePaths.length && lockCount === startedAt ? await add(filePaths) : {};
     } finally {
       choosing = false;
     }
-  });
+  }
+  onMail('shell:add-letter-files', () => chooseForLetter({ title: 'Choose files for this email', buttonLabel: 'Attach' }, (paths) => mail.letter.addFiles(paths)));
+  onMail('shell:add-letter-pictures', () => chooseForLetter({
+    title: 'Choose pictures for the text', buttonLabel: 'Insert', filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp'] }],
+  }, (paths) => mail.letter.addPictures(paths)));
 
   // The lock screen and Settings ask for confirmation before they send this.
   handle('shell:reset', () => exclusive(async () => {

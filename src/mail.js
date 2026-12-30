@@ -11,8 +11,9 @@ const { Mailbox } = require('./mailbox');
 const { htmlToText } = require('./clean-html');
 const { contentOf, pageOf, readEmail } = require('./email');
 const { sizeText } = require('./files');
-const { answerSubject, answerTo, headOf, showAddresses } = require('./letter');
+const { answerSubject, answerTo, headOf, pieceAt, readAddresses, showAddresses } = require('./letter');
 const { canOpen, nameOf, nameParts } = require('./mail-files');
+const { suggest } = require('./people');
 const { Writer } = require('./writer');
 
 const PRIMARY = 'primary'; // the tab in front at first, as in Gmail
@@ -301,6 +302,7 @@ class Mail {
   // kind: 'new', or 'reply' or 'all' for an answer to the open email. discard: the user does not
   // want the other email any more. Returns { unsent } if there is one, or { error }.
   write(kind, discard) {
+    this.#learn();
     if (kind === 'new') {
       const ids = [...this.#boxes.keys()];
       const account = this.filter ?? ids.find((id) => this.stateOf(id).state === 'ready') ?? ids[0];
@@ -312,6 +314,22 @@ class Mail {
     const { to, cc } = answerTo(head, this.#boxes.get(account).email, kind === 'all');
     const fields = { to: showAddresses(to), cc: showAddresses(cc), subject: answerSubject(head.subject) };
     return this.#writer.begin({ kind, account, fields, quote: quoteOf(open), before: head.before, thread: email.thread }, discard);
+  }
+
+  // Looks for more people to suggest.
+  #learn() {
+    for (const [, box] of this.#boxes) box?.learn().then((found) => { if (found) this.#changed(); });
+  }
+
+  // People for a field of the email that is being written. text: what is in it. caret: where the
+  // user types. others: the text of the other fields. Returns { start, end, typed, people }: the
+  // text of one of them goes in the place of what is between start and end.
+  suggest(text, caret, others) {
+    this.#learn();
+    const { start, end, typed, others: rest } = pieceAt(text, caret);
+    const leave = readAddresses(`${rest},${others}`).list.map(({ address }) => address);
+    const uses = [...this.#boxes.values()].flatMap((box) => box?.people ?? []);
+    return { start, end, typed, people: suggest(uses, typed, leave).map((one) => ({ ...one, text: showAddresses([one]) })) };
   }
 
   // The email that is being written (see writer.js).

@@ -69,14 +69,14 @@ class FakeGoogle {
 
   // --- What the tests do ---------------------------------------------------------------
 
-  // email: { from, subject, at, unread, labels, payload, snippet, big }. big: what Google only
+  // email: { from, subject, at, unread, labels, payload, snippet, big, sent }. sent: the user sent it. big: what Google only
   // gives when it is asked for, by its ID.
   add(address, email) {
     if (!this.accounts.has(address)) this.accounts.set(address, { emails: [], moment: 1000, history: [] });
     const account = this.accounts.get(address);
     const id = email.id ?? crypto.randomBytes(8).toString('hex');
     account.emails.push({
-      id, threadId: `t${id}`, internalDate: String(email.at), ...(email.snippet && { snippet: email.snippet }), ...(email.big && { big: email.big }), labelIds: ['INBOX', ...(email.unread === false ? [] : ['UNREAD']), ...(email.labels ?? ['CATEGORY_PERSONAL'])],
+      id, threadId: `t${id}`, internalDate: String(email.at), ...(email.snippet && { snippet: email.snippet }), ...(email.big && { big: email.big }), labelIds: email.sent ? ['SENT'] : ['INBOX', ...(email.unread === false ? [] : ['UNREAD']), ...(email.labels ?? ['CATEGORY_PERSONAL'])],
       payload: { mimeType: 'text/plain', body: { data: b64(email.text ?? 'Hello') }, ...email.payload, headers: [{ name: 'From', value: email.from }, { name: 'Subject', value: email.subject ?? '' }, ...(email.payload?.headers ?? [])] },
     });
     this.#changed(account);

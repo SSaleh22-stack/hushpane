@@ -176,4 +176,4 @@ function htmlToText(source) {
   return plain(words).replace(/\u00a0/g, ' ').split('\n').map((line) => line.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-module.exports = { cleanHtml, htmlToText, textToHtml };
+module.exports = { cleanHtml, escape, htmlToText, plain, textToHtml };

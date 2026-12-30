@@ -10,6 +10,8 @@ const LONGEST_WAIT = 15 * MINUTE;
 const PAGE = 50; // emails in a tab at first, and more each time
 const MOST = 200;
 const LATE = 5 * MINUTE; // an email can come in with a time that is a little old
+const SENT_LOOKS = 5; // at the emails that the user sent, 100 each
+const SENT_AGAIN = 15 * MINUTE;
 
 const PROBLEMS = {
   off: 'The Gmail service is not turned on in the Google project of this app.',
@@ -37,6 +39,8 @@ class Mailbox {
   #mine = new Map(); // what the user marked, while Google's answers may still be older
   #marking = Promise.resolve();
   #closed = false;
+  #sent = new Map(); // who got the emails that the user sent, by id: { at, people }
+  #sentLook = { page: undefined, count: 0, at: 0 }; // the next look at them, and when
 
   state = 'loading'; // loading | ready | signin | failed
   problem = ''; // what is wrong now, for the user
@@ -219,6 +223,38 @@ class Mailbox {
     tab.limit = Math.min(before + PAGE, MOST);
     await this.check({ whole: true });
     if (this.state !== 'ready' || this.problem) tab.limit = before;
+  }
+
+  // --- People, for suggestions -------------------------------------------------------------
+
+  // Looks whom the user wrote to. Google counts the questions, so older emails come a minute
+  // later, when this is called again. Returns whether there is something new.
+  async learn(now = Date.now()) {
+    const look = this.#sentLook;
+    if (this.#closed || this.state === 'signin' || now < look.at) return false;
+    look.at = now + MINUTE;
+    try {
+      const { emails, next } = await this.#gmail.sent(look.page, (id) => this.#sent.has(id));
+      if (this.#closed) return false;
+      for (const { id, ...email } of emails) this.#sent.set(id, email);
+      const goesOn = next && emails.length && look.count + 1 < SENT_LOOKS;
+      this.#sentLook = goesOn ? { page: next, count: look.count + 1, at: look.at } : { page: undefined, count: 0, at: now + SENT_AGAIN };
+      return emails.length > 0;
+    } catch {
+      return false; // the next look tries it again
+    }
+  }
+
+  // The user wrote to these people just now.
+  wrote(id, people) { this.#sent.set(id, { at: Date.now(), people }); }
+
+  // Everybody in the emails that are here: each { name, address, at, kind }, see people.js.
+  get people() {
+    return [
+      { name: '', address: this.email, at: Date.now(), kind: 'own' },
+      ...[...this.#sent.values()].flatMap(({ at, people }) => people.map(({ name, address }) => ({ name, address, at, kind: 'sent' }))),
+      ...[...this.#emails.values()].map(({ from, address, at, tab }) => ({ name: address && from, address: address || from, at, kind: tab === 'primary' ? tab : 'other' })),
+    ];
   }
 
   close() { this.#closed = true; }

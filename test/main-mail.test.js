@@ -393,7 +393,7 @@ test('writing an email: it stays through a lock, and goes out only from Mail', a
   await call('open-email', 'gmail', 'a1');
   assert.deepEqual(await call('write-mail', 'reply', false), {});
   assert.deepEqual([(await letter()).to, (await letter()).subject], ['Sara <sara@example.com>', 'Re: Dinner']);
-  await type({ text: 'Private words' });
+  await type({ html: 'Private words' });
 
   const file = path.join(folder, 'Photo.jpg');
   fs.writeFileSync(file, 'photo');
@@ -407,12 +407,13 @@ test('writing an email: it stays through a lock, and goes out only from Mail', a
   const locked = await state();
   assert.equal(locked.phase, 'locked');
   assert.ok(!/Private|Photo|sara@/.test(JSON.stringify(locked)));
-  assert.equal(await call('send-letter'), undefined);
+  for (const channel of ['send-letter', 'suggest-people', 'letter-picture', 'paste-letter', 'take-letter-pictures', 'add-letter-pictures']) assert.equal(await call(channel, 's', 1, ''), undefined, channel);
   assert.equal(google.sent.length, 0);
   await call('unlock', PASSWORD);
   assert.equal((await state()).mailbox, null);
   await call('show', 'mail');
-  assert.deepEqual([(await letter()).text, (await letter()).files.length], ['Private words', 1]);
+  assert.deepEqual([(await letter()).html, (await letter()).files.length], ['<div dir="ltr">Private words</div>', 1]);
+  assert.deepEqual((await call('suggest-people', 'ram', 3, '')).people.map(({ address }) => address), ['rami@example.com']);
   await call('show', 'mail');
   assert.deepEqual([(await letter()).shown, (await state()).mailbox.open], [false, null], 'the second click leads to the list');
   await call('show-letter');

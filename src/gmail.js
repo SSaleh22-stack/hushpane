@@ -5,6 +5,7 @@
 const crypto = require('node:crypto');
 const { refresh, revoke } = require('./google');
 const { cleanLine, readFrom } = require('./email');
+const { peopleIn } = require('./letter');
 
 const ANSWER_TIME = 30_000;
 const FILE_TIME = 10 * 60_000; // a big file on a slow connection
@@ -14,6 +15,7 @@ const MOST_IN_LIST = 500; // Google's own limits
 const MOST_TO_MARK = 1000;
 const MOST_PAGES = 10; // of the inbox, to sort it into tabs
 const MAX_START = 200; // of the text of an email in the list
+const SENT_AT_ONCE = 100; // sent emails in one look
 // Gmail's own tabs, in its order. Google puts a label on each email in the tabs next to
 // "Primary". Primary itself has none that is always there: it is the rest of the inbox.
 const LABELS = { promotions: 'CATEGORY_PROMOTIONS', social: 'CATEGORY_SOCIAL', updates: 'CATEGORY_UPDATES', forums: 'CATEGORY_FORUMS' };
@@ -181,6 +183,22 @@ class Gmail {
     return found.filter(Boolean);
   }
 
+  // Who got the emails that the user sent, 100 at a time, the newest first: { emails, next }.
+  // Each is { id, at, people }. page: the next of the last answer. isKnown(id): leave it out.
+  async sent(page, isKnown) {
+    const { ids, next } = await this.#ids(['SENT'], SENT_AT_ONCE, page);
+    const emails = await inTurns(ids.filter((id) => !isKnown(id)), async (id) => {
+      try {
+        const { internalDate, payload } = await this.#ask(`messages/${encodeURIComponent(id)}`, { query: { format: 'metadata', metadataHeaders: ['To', 'Cc', 'Bcc'] } });
+        return { id, at: Number(internalDate) || 0, people: ['to', 'cc', 'bcc'].flatMap((name) => peopleIn(payload, name)) };
+      } catch (error) {
+        if (error.kind === 'gone') return null;
+        throw error;
+      }
+    });
+    return { emails: emails.filter(Boolean), next };
+  }
+
   // The whole email, in the parts it is made of.
   async parts(id) { return (await this.#ask(`messages/${encodeURIComponent(id)}`, { query: { format: 'full' } })).payload ?? {}; }
   // The content of a big part or a file, which Google does not send along.
@@ -201,6 +219,7 @@ class Gmail {
   }
 
   // Sends an email (see letter.js). thread: the conversation it belongs to, if there is one.
+  // Returns its id at Google.
   async send(letter, thread = '') {
     if (letter.length > MOST_TO_SEND) throw problem('big');
     const border = `hushpane_${crypto.randomBytes(18).toString('hex')}`;
@@ -209,7 +228,8 @@ class Gmail {
       letter, Buffer.from(`\r\n--${border}--\r\n`),
     ]);
     try {
-      await this.#ask('messages/send', { query: { uploadType: 'multipart' }, upload: { type: `multipart/related; boundary=${border}`, bytes }, time: FILE_TIME });
+      const { id } = await this.#ask('messages/send', { query: { uploadType: 'multipart' }, upload: { type: `multipart/related; boundary=${border}`, bytes }, time: FILE_TIME });
+      return String(id ?? '');
     } catch (error) {
       // The conversation was deleted in the meantime, so nothing was sent yet.
       if (error.kind === 'gone' && thread) return this.send(letter);

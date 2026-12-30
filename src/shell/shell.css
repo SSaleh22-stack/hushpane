@@ -168,7 +168,7 @@ button.flat:disabled { color: var(--soft); background: none; }
 .rows span.private { font-size: 14px; color: var(--soft); }
 .rows .when { flex-shrink: 0; max-width: 40%; display: grid; justify-items: end; font-size: 13px; color: var(--soft); }
 .rows small { max-width: 100%; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.blurred :is(.rows button, .chats > *, .files > *, #confirm p, .lefts p, #emails button, #email-open h2, .sender, .file, .entry):not(:hover) .private,
+.blurred :is(.rows button, .chats > *, .files > *, #confirm p, .lefts p, #emails button, #email-open h2, .sender, .file, .entry, #letter-people > *):not(:hover) .private,
 .blurred :is(p, .words).private:not(:hover) { filter: blur(var(--blur)); }
 
 @media (max-width: 860px) {
@@ -304,11 +304,66 @@ button.flat:disabled { color: var(--soft); background: none; }
 .entry :is(input, select) { height: 42px; padding: 0; border: 0; border-radius: 0; background: none; font-size: 15px; }
 .entry select { width: auto; max-width: 100%; margin-left: -4px; padding: 0 4px 0 0; }
 .entry option { background: var(--card); }
-:is(.entry, .words) :is(input, textarea):focus-visible { outline: none; }
+.entry input:focus-visible, #letter-text:focus-visible { outline: none; }
 .entry input:disabled { color: var(--soft); }
 .entry .text { flex-shrink: 0; color: var(--soft); font-size: 14px; }
 #letter > .words { flex: 1 0 140px; margin: 0; display: flex; }
-.words textarea { height: auto; padding: 16px 24px; border: 0; border-radius: 0; background: none; font-size: 15px; line-height: 1.55; }
+/* As it will look in the email: letter.js there sends the same font and size. */
+#letter-text { flex: 1 1 0; min-width: 0; padding: 16px 24px; overflow: auto; overflow-wrap: anywhere; font: 16px/1.5 Arial, Helvetica, sans-serif; color: var(--text); background: var(--card); user-select: text; cursor: text; }
+/* The user chooses colours for white paper, as in the emails that come in. */
+#letter-text:has(font[color], [style*="color"]) { color-scheme: light; }
+#letter-text a { color: light-dark(#1155cc, #7db7ea); }
+#letter-text img { max-width: 100%; vertical-align: bottom; }
+#letter-text p { color: inherit; }
+#letter-text blockquote { margin: 0; }
+#letter-text blockquote[style*="margin"] { margin: 0 !important; margin-inline-start: 40px !important; }
+#letter-text blockquote:not([style*="margin"]) { padding-inline-start: 12px; border-inline-start: 3px solid var(--box); color: var(--soft); }
+#letter-text :is(ul, ol) { margin: 0; padding-inline-start: 36px; }
+#letter-text table { border-collapse: collapse; }
+#letter-text td { padding: 4px 8px; border: 1px solid #a0a0a0; vertical-align: top; }
+#letter-text :is(sub, sup) { line-height: 1; }
+
+#letter-tools { margin: 0 16px 10px; padding: 4px; display: flex; flex-wrap: wrap; align-items: center; border-radius: 12px; background: var(--was-read); }
+:is(#letter-tools, #pop-align) button { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; color: var(--soft); background: none; border-radius: 6px; }
+:is(#letter-tools, #pop-align) button:hover, #letter-tools [aria-expanded="true"] { color: var(--text); background: var(--hover); }
+#letter-tools [aria-pressed="true"] { color: var(--on-pill); background: var(--pill); }
+#letter-tools :focus-visible { outline-offset: -2px; }
+#letter-tools i { width: 1px; height: 18px; margin: 0 4px; background: var(--box); }
+#letter-tools select { width: auto; height: 30px; padding: 0 4px; border: 0; border-radius: 6px; background: none; font-size: 13px; }
+#letter-tools select:hover { background: var(--hover); }
+#letter-tools option { background: var(--card); }
+#letter-tools [data-tool="font"] { width: 112px; }
+#letter-tools .ink { stroke-width: 3; stroke-linecap: butt; }
+#letter-tools [data-tool="marker"] .ink { stroke: #f9ab00; }
+#letter-tools[inert] { opacity: .55; }
+
+/* What opens next to a field or a tool */
+:is(.pop, #letter-people) { inset: auto; margin: 6px 0; padding: 8px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 16px light-dark(rgb(60 64 67 / .28), rgb(0 0 0 / .6)); font-size: 14px; }
+:is(.pop, #letter-people):not(:popover-open) { display: none; }
+.pop { position-area: block-start span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+#letter-people { position-area: block-end span-inline-end; position-try-fallbacks: flip-block; width: min(460px, 90vw); max-height: 330px; padding: 6px 0; overflow: auto; }
+#letter-people > * { height: 50px; padding: 0 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+#letter-people > :is(:hover, [aria-selected="true"]) { background: var(--hover); }
+#letter-people .face { width: 32px; height: 32px; font-size: 14px; }
+#letter-people .private { min-width: 0; display: grid; line-height: 1.35; }
+#letter-people :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+#letter-people b { font-weight: 600; }
+#letter-people small { font-size: 13px; color: var(--soft); }
+#letter-people small:empty { display: none; }
+#pop-align:popover-open { display: flex; gap: 2px; }
+#pop-colors:popover-open { display: grid; grid-template-columns: repeat(8, 24px); gap: 5px; }
+#pop-colors button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--box); border-radius: 50%; }
+#pop-colors .none { grid-column: 1 / -1; width: auto; height: 30px; margin-bottom: 3px; border-radius: 6px; font-size: 13px; }
+#pop-table div { display: grid; grid-template-columns: repeat(8, 20px); gap: 3px; }
+#pop-table button { width: 20px; height: 20px; padding: 0; border: 1px solid var(--box); border-radius: 3px; background: none; }
+#pop-table .in { border-color: var(--front); background: var(--pill); }
+#pop-table p { margin-top: 6px; text-align: center; font-size: 13px; }
+#pop-link { width: min(400px, 90vw); gap: 0; }
+#pop-link .entry { margin: 0 8px; }
+#pop-link .error { min-height: 0; margin: 8px 8px 0; font-size: 13px; }
+#pop-link .error:empty { display: none; }
+#pop-link .row { padding: 10px 8px 4px; display: flex; justify-content: flex-end; gap: 8px; }
+#pop-link .row button { flex: none; width: auto; height: 36px; padding: 0 16px; font-size: 14px; }
 #letter-files { max-height: 126px; margin: 0 24px 12px; display: flex; flex-wrap: wrap; gap: 8px; overflow: auto; }
 #letter .use { display: flex; align-items: center; }
 #letter .use b { color: var(--text); }

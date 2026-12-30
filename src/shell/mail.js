@@ -245,7 +245,7 @@ $('mail-look').addEventListener('click', () => {
 $('mail-look').addEventListener('animationend', () => $('mail-look').classList.remove('turning'));
 $('email-back').addEventListener('click', () => app.closeEmail());
 document.addEventListener('keydown', ({ key, isComposing }) => {
-  if (key !== 'Escape' || isComposing || document.querySelector('dialog[open]')) return;
+  if (key !== 'Escape' || isComposing || document.querySelector('dialog[open], :popover-open')) return;
   if (isWriting) app.hideLetter();
   else if (lastOpen) app.closeEmail();
 });

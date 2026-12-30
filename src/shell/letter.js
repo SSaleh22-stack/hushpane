@@ -1,8 +1,9 @@
 'use strict';
 // Writing an email: a new one or an answer. The app keeps what is typed here, so nothing is
-// lost when it locks. mail.js draws this together with the rest of Mail.
+// lost when it locks. The text with its tools is in letter-look.js, and the people that show
+// while the user types are in letter-people.js. mail.js draws this together with the rest of Mail.
 
-const LETTER_FIELDS = { to: $('letter-to'), cc: $('letter-cc'), bcc: $('letter-bcc'), subject: $('letter-subject'), text: $('letter-text') };
+const LETTER_FIELDS = { to: $('letter-to'), cc: $('letter-cc'), bcc: $('letter-bcc'), subject: $('letter-subject') };
 const LETTER_TITLES = { new: 'New email', reply: 'Reply', all: 'Reply to all' };
 let letterNow = null; // the one in the fields: { id, sending }
 let wantsMore = false; // the lines for Cc and Bcc were asked for
@@ -22,6 +23,10 @@ function drawLetterFiles(files, sending) {
 
 function clearLetter() {
   for (const field of Object.values(LETTER_FIELDS)) field.value = '';
+  startText('');
+  closePops();
+  closePeople();
+  for (const id of ['link-text', 'link-address']) $(id).value = '';
   for (const id of ['letter-files', 'letter-account', 'letter-title', 'letter-problem']) $(id).replaceChildren();
   wantsMore = false;
   letterNow = null;
@@ -44,6 +49,7 @@ function drawLetter(letter) {
     clearLetter();
     // Only now: later, what is typed here is newer than what the app has.
     for (const [name, field] of Object.entries(LETTER_FIELDS)) field.value = letter[name];
+    startText(letter.html);
     $('letter-quoted').checked = letter.quoted;
     wantsMore = Boolean(letter.cc || letter.bcc);
   }
@@ -55,6 +61,8 @@ function drawLetter(letter) {
   $('letter-account').value = account;
   $('letter-account').title = gmailOf(account)?.email ?? '';
   for (const field of [...Object.values(LETTER_FIELDS), $('letter-quoted'), $('letter-attach'), $('letter-discard'), $('letter-send')]) field.disabled = sending;
+  $('letter-text').contentEditable = String(!sending);
+  $('letter-tools').inert = sending;
   $('letter-account').disabled = sending || kind !== 'new'; // an answer comes from the account that got the email
   for (const line of ['letter-cc-line', 'letter-bcc-line']) $(line).hidden = !wantsMore;
   $('letter-more').hidden = wantsMore;
@@ -63,12 +71,13 @@ function drawLetter(letter) {
   put($('letter-problem'), problem);
   put($('letter-send'), sending ? 'Sending…' : 'Send');
   drawLetterFiles(files, sending);
-  if (isNext) (kind === 'new' && !letter.to ? LETTER_FIELDS.to : LETTER_FIELDS.text).focus();
+  if (isNext) (kind === 'new' && !letter.to ? LETTER_FIELDS.to : $('letter-text')).focus();
+  else refreshPeople();
   return true;
 }
 
 const keepLetter = () => letterNow && app.keepLetter({
-  id: letterNow.id, account: $('letter-account').value, quoted: $('letter-quoted').checked,
+  id: letterNow.id, account: $('letter-account').value, quoted: $('letter-quoted').checked, html: writtenHtml(),
   ...Object.fromEntries(Object.entries(LETTER_FIELDS).map(([name, field]) => [name, field.value])),
 });
 

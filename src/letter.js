@@ -8,6 +8,7 @@ const path = require('node:path');
 const { domainToASCII } = require('node:url');
 const { textToHtml } = require('./clean-html');
 const { cleanLine } = require('./email');
+const { forEmail } = require('./rich');
 
 const MAX_SUBJECT = 900;
 const MOST_BEFORE = 30; // emails of a conversation that an answer names
@@ -27,23 +28,35 @@ const TYPES = {
 
 // --- Addresses ---------------------------------------------------------------------------
 
-// Cuts at , ; and new lines, but not inside "quotes" or <signs>.
-function pieces(text) {
-  const found = [''];
+// Cuts at , ; and new lines, but not inside "quotes" or <signs>. Returns where each piece
+// starts and ends.
+function cut(text) {
+  const found = [];
+  let start = 0;
   let quoted = false;
   let inside = false;
   for (let i = 0; i < text.length; i += 1) {
     const sign = text[i];
-    if (quoted && sign === '\\') { found[found.length - 1] += sign + (text[i + 1] ?? ''); i += 1; continue; }
+    if (quoted && sign === '\\') { i += 1; continue; }
     if (sign === '"') quoted = !quoted;
     else if (!quoted && (sign === '<' || sign === '>')) inside = sign === '<';
     if (/[\r\n]/.test(sign) || (!quoted && !inside && /[,;]/.test(sign))) {
-      found.push('');
+      found.push([start, i]);
+      start = i + 1;
       quoted = false;
       inside = false;
-    } else found[found.length - 1] += sign;
+    }
   }
-  return found.map((piece) => piece.trim()).filter(Boolean);
+  return [...found, [start, text.length]];
+}
+const pieces = (text) => cut(text).map(([start, end]) => text.slice(start, end).trim()).filter(Boolean);
+
+// The piece where the user types: { start, end, typed, others }. others: the rest of the text.
+function pieceAt(text, caret) {
+  const [first, end] = cut(text).findLast(([start]) => start <= caret) ?? [0, text.length];
+  const typed = text.slice(first, end).trim();
+  const start = end - text.slice(first, end).trimStart().length;
+  return { start, end: end + /^[\s,;]*/.exec(text.slice(end))[0].length, typed, others: `${text.slice(0, first)},${text.slice(end)}` };
 }
 
 // The address as it travels, or nothing if it is not one.
@@ -84,10 +97,13 @@ const showAddresses = (list) => list.map(({ name, address }) => (!name ? address
 
 const idsIn = (text) => String(text ?? '').match(/<[\x21-\x3b\x3d\x3f-\x7e]{1,900}>/g) ?? [];
 
+const headerIn = (payload, name) => String(payload?.headers?.find((one) => one.name?.toLowerCase() === name)?.value ?? '').replace(/\r?\n[ \t]+/g, ' ');
+const peopleIn = (payload, name) => readAddresses(headerIn(payload, name)).list;
+
 // What an answer needs from the email itself: { id, before, subject, from, to, cc }.
 function headOf(payload) {
-  const header = (name) => String(payload?.headers?.find((one) => one.name?.toLowerCase() === name)?.value ?? '').replace(/\r?\n[ \t]+/g, ' ');
-  const inHeader = (name) => readAddresses(header(name)).list;
+  const header = (name) => headerIn(payload, name);
+  const inHeader = (name) => peopleIn(payload, name);
   const from = inHeader('from');
   const answerHere = inHeader('reply-to');
   const [id = ''] = idsIn(header('message-id'));
@@ -180,22 +196,41 @@ const asLines = (text) => String(text ?? '').replace(/\r\n?/g, '\n').toWellForme
 // The direction of each line follows its own alphabet.
 const asHtml = (lines) => lines.map((line) => `<div dir="auto">${textToHtml(line) || '<br>'}</div>`).join('');
 
-// quote: the answered email below the text, as { intro, text }.
-function bodyOf(text, quote) {
-  const lines = asLines(text);
+// The first bytes of a picture tell what it is. Other kinds do not show in every mail program.
+function pictureType(bytes) {
+  const start = Buffer.from(bytes.subarray(0, 12)).toString('latin1');
+  if (start.startsWith('\x89PNG\r\n')) return 'image/png';
+  if (start.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (/^GIF8[79]a/.test(start)) return 'image/gif';
+  return /^RIFF[^]{4}WEBP/.test(start) ? 'image/webp' : '';
+}
+
+const picturePart = ({ bytes, type }, id, number) => part([
+  `Content-Type: ${type}`, 'Content-Transfer-Encoding: base64', `Content-ID: <${id}>`, `Content-Disposition: inline;${LINE} filename="picture-${number}.${type.slice(6)}"`,
+], base64(bytes));
+
+// html: the text with its look, see rich.js. pictures: those in it by their id, each { bytes,
+// type }. quote: the answered email below the text, as { intro, text }.
+function bodyOf(html, pictures, quote) {
+  const mark = crypto.randomBytes(12).toString('hex');
+  const idOf = (id) => `picture-${id}.${mark}@hushpane`;
+  const own = forEmail(html, (id) => (pictures.has(id) ? `cid:${idOf(id)}` : ''));
   const old = quote ? asLines(quote.text) : [];
+  const lines = asLines(own.text);
   const plain = quote ? [...lines, '', quote.intro, ...old.map((line) => (line.startsWith('>') || !line ? `>${line}` : `> ${line}`))] : lines;
-  const html = `<div style="white-space: pre-wrap">${asHtml(lines)}</div>${quote ? `
+  const page = `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 12pt">${own.html.toWellFormed()}</div>${quote ? `
 <br><div class="gmail_quote"><div dir="auto">${textToHtml(quote.intro)}</div>
 <blockquote class="gmail_quote" style="margin: 0 0 0 .8ex; border-left: 1px solid #cccccc; padding-left: 1ex; white-space: pre-wrap">${asHtml(old)}</blockquote></div>` : ''}`;
-  return several('alternative', [textPart('plain', plain.join(LINE)), textPart('html', html)]);
+  const body = several('alternative', [textPart('plain', plain.join(LINE)), textPart('html', page)]);
+  const shown = own.pictures.filter((id) => pictures.has(id));
+  return shown.length ? several('related', [body, ...shown.map((id, i) => picturePart(pictures.get(id), idOf(id), i + 1))]) : body;
 }
 
 // from: { name, address }. Without a name, Google writes the sender itself. to, cc, bcc: lists
 // of { name, address }. before: the emails that this one answers, the last one directly.
-// files: each { name, bytes }. Returns the bytes for Google.
-function writeLetter({ from, to = [], cc = [], bcc = [], subject = '', text = '', quote = null, before = [], files = [] }) {
-  const body = bodyOf(text, quote);
+// html, pictures and quote: see bodyOf. files: each { name, bytes }. Returns the bytes for Google.
+function writeLetter({ from, to = [], cc = [], bcc = [], subject = '', html = '', pictures = new Map(), quote = null, before = [], files = [] }) {
+  const body = bodyOf(html, pictures, quote);
   return Buffer.from([
     ...(from?.name ? [`From: ${person(from)}`] : []),
     ...[['To', to], ['Cc', cc], ['Bcc', bcc]].filter(([, list]) => list.length).map(([name, list]) => `${name}: ${people(list)}`),
@@ -206,4 +241,4 @@ function writeLetter({ from, to = [], cc = [], bcc = [], subject = '', text = ''
   ].join(LINE));
 }
 
-module.exports = { MAX_SUBJECT, answerSubject, answerTo, headOf, readAddresses, showAddresses, writeLetter };
+module.exports = { MAX_SUBJECT, answerSubject, answerTo, headOf, peopleIn, pictureType, pieceAt, readAddresses, showAddresses, writeLetter };

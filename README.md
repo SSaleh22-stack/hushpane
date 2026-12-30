@@ -46,7 +46,9 @@ New versions are found inside the app. Each one is signed, and the app refuses f
 - An email can run no code. Pictures from the internet stay hidden until you ask for them, because they tell the sender that you opened the email. Links open in your normal browser.
 - Click a file in an email to open it in its Windows program. Hushpane first saves it in your Downloads folder, and it stays there until you delete it. The arrow only saves it. You can choose another folder in Settings, General.
 - Files that could run something, such as programs and web pages, can be saved but not opened from an email.
-- You can write one email at a time, with up to 25 MB of files. An answer goes out from the account that got the email. What you sent is in Sent in Gmail. Your signature from Gmail is not added.
+- While you type in To, Cc or Bcc, Hushpane suggests people: first those that you write to often, then the senders in your inbox. For that it reads who got the last 500 emails that you sent. It does not read their text, and keeps the names only in memory.
+- The tools below the text are the usual ones: font, size, colours, lists, links, pictures, tables, emoji and more, with the shortcuts of Gmail. Each line runs from right to left or from left to right by its first letter.
+- You can write one email at a time, with up to 25 MB of pictures and files. An answer goes out from the account that got the email. What you sent is in Sent in Gmail. Your signature from Gmail is not added.
 - To forward an email, open it in Gmail.
 
 ## Outlook
